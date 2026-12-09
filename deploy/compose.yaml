@@ -80,7 +80,7 @@ services:
     <<: *hardened
     profiles: [crawl]
     # The crawler is the public crawlee-server image (same API: POST /v1/crawl, profiles generic and vehicle).
-    image: ghcr.io/j-zulick/crawlee-server:${CRAWLEE_SERVER_VERSION:-2.2.0}
+    image: ghcr.io/j-zulick/crawlee-server:${CRAWLEE_SERVER_VERSION:-2.3.1}
     environment:
       CRAWL_TOKEN_FILE: /run/secrets/crawl.token
       CRAWL_MAX_PAGES: "300"

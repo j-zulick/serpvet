@@ -1,0 +1,14 @@
+{
+  "type": "search",
+  "query": { "original": "synthetic widget query" },
+  "web": { "type": "search", "results": [
+    { "url": "https://example.com/widgets", "title": "Synthetic <strong>widgets</strong> guide", "description": "A made-up page about <strong>widgets</strong>." },
+    { "url": "https://example.org/compare", "title": "Compare synthetic widgets", "description": "Second made-up result." },
+    { "url": "https://example.com/widgets", "title": "Duplicate", "description": "Same URL again." },
+    { "url": "javascript:alert(1)", "title": "Not a web link" },
+    { "url": "https://example.net/faq", "title": "Widget FAQ", "description": "" }
+  ] },
+  "news": { "type": "news", "results": [ { "url": "https://example.com/news/1", "title": "Synthetic news" }, { "url": "https://example.com/news/2", "title": "More news" } ] },
+  "faq": { "type": "faq", "results": [ { "question": "What is a widget?", "answer": "A made-up thing." } ] },
+  "mixed": { "type": "mixed", "main": [] }
+}

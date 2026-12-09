@@ -36,7 +36,8 @@ export class SearchRegistry {
     const left_out = Object.fromEntries(unknown.map(n => [n, 'unknown_engine']));
     const runnable = [];
     for (const p of chosen) {
-      if (!p.available()) left_out[p.name] = 'engine_unavailable';
+      if (req.store && p.storable === false) left_out[p.name] = 'display_only';   // its terms allow showing results, not keeping them
+      else if (!p.available()) left_out[p.name] = 'engine_unavailable';
       else if (!p.supports.devices.includes(tags.device)) left_out[p.name] = 'device_not_supported';
       else if (!p.supports.sessions.includes(tags.session)) left_out[p.name] = 'session_not_supported';
       else if (tags.location && !p.supports.location) left_out[p.name] = 'location_not_supported';

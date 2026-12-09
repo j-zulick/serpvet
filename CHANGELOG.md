@@ -6,6 +6,27 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Brave's Search API as an optional engine, `brave_api`** (paid, off until a key is set). From the server's address
+  Brave's results page refused SearXNG's `brave` engine on 3–4 December (0 of 3); the API doesn't depend on the
+  address. It runs only when named or with `engines: "all"`, never for the public site's visitors, and it is
+  display-only: Brave's terms allow showing results but not keeping them without a storage plan, so a search that is
+  saved (`serp` capture, tracked sets) leaves it out with the reason `display_only`. Caps per UTC month (default 900)
+  and day (default 40), persisted; a used-up credit stops calls for the month. `research_status` shows `brave_api`.
+  The Komodo stack passes `BRAVE_API_KEY` from its Environment.
+
+### Changed
+
+- **YaCy results off the query's topic are dropped:** a YaCy result is kept only when its title, snippet or link holds
+  at least half of the query's content words; YaCy's engine entry reports `off_topic_dropped:N`. On serpvet.com a
+  shoe query had returned Python documentation in YaCy's column.
+- **Keyword import refuses tables with no keyword column** (`unrecognized_file`, with the header) instead of reading
+  a page report as keywords, accepts Search Console's `Top queries` column, and drops exact repeat rows
+  (`duplicates_dropped`).
+- The default crawlee-server image in `deploy/compose.yaml` is 2.3.1 (the docs require 2.3 or later), and the Komodo
+  stack's PageVet image is 1.0.5.
+
 ## [0.31.0] - 2026-12-03
 
 Search Console exports and Bing grounding queries through `track`, and the AI-cited sources ops job. Measured first as 0.31.0-rc.1 on https://serpvet.com ([evidence](docs/release-evidence/0.31.0.md)).

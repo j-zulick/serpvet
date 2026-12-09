@@ -7,7 +7,7 @@
 export const OPEN_ONLY_TOOLS = Object.freeze(new Set(['search', 'research_search', 'status', 'research_status']));
 // Engines an open-only client may not name: Google and DuckDuckGo go through the browser service (and Google's daily
 // and hourly caps); Kagi is paid.
-export const CLOSED_ENGINES = Object.freeze(new Set(['google', 'google_direct', 'duckduckgo', 'duckduckgo_direct', 'kagi']));
+export const CLOSED_ENGINES = Object.freeze(new Set(['google', 'google_direct', 'duckduckgo', 'duckduckgo_direct', 'kagi', 'brave_api']));
 
 export function openOnlyClients(env = {}) {
   const ids = String(env.RESEARCH_OPEN_ONLY_CLIENTS || '').split(',').map(s => s.trim()).filter(Boolean);

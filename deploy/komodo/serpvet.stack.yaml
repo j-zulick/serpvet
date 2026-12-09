@@ -16,6 +16,7 @@
 #        RESEARCH_ALLOWED_HOSTS=localhost,127.0.0.1,gateway,search.example.com
 #        CRAWLEE_URL=                                     a crawlee-server, for the crawl tools
 #        RESEARCH_SUPPORT_NLI_URL=                        a claim-support scorer
+#        RESEARCH_SUPPORT_JEV_ENABLED=false               a billed second check when that scorer is unsure (docs/EVIDENCE.md)
 #        RESEARCH_WORKER_SOCKET= / RESEARCH_BROKER_SOCKET=  the render / PDF / OCR extractor, with SERPVET_EXTRACTOR_DIR
 #   4. Deploy. Komodo shows the gateway and app as healthy when /healthz answers.
 # Upgrade: change the version in the three image lines, Deploy, wait for "healthy".
@@ -81,6 +82,9 @@ services:
       CRAWLEE_URL: ${CRAWLEE_URL:-}
       CRAWLEE_TOKEN_FILE: /run/secrets/crawl.token
       RESEARCH_SUPPORT_NLI_URL: ${RESEARCH_SUPPORT_NLI_URL:-}
+      RESEARCH_SUPPORT_JEV_ENABLED: ${RESEARCH_SUPPORT_JEV_ENABLED:-false}   # Jev second check (billed, OPENROUTER_API_KEY): only "true" turns it on, and it needs RESEARCH_SUPPORT_NLI_URL
+      RESEARCH_SUPPORT_JEV_DAILY_USD: ${RESEARCH_SUPPORT_JEV_DAILY_USD:-0}   # its spend cap per UTC day in US dollars; 0 = never called
+      RESEARCH_SUPPORT_JEV_CALLERS: ${RESEARCH_SUPPORT_JEV_CALLERS:-citations}   # citations, ai_overviews, answers
       RESEARCH_WORKER_SOCKET: ${RESEARCH_WORKER_SOCKET:-}
       RESEARCH_BROKER_SOCKET: ${RESEARCH_BROKER_SOCKET:-}
       RESEARCH_PAGEVET_URL: ${RESEARCH_PAGEVET_URL:-}             # PageVet page guard (service "pagevet", profile "pagevet"); empty = off

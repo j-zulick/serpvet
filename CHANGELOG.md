@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Jev as an optional second check on claim support** (billed, off by default): when the NLI scorer is unsure, TypeSafe's
+  Jev on OpenRouter answers whether the passage supports or contradicts the claim. It has its own switch, a daily dollar
+  cap that starts at $0, and a setting for which checks use it
+  ([docs/EVIDENCE.md](docs/EVIDENCE.md#a-second-check-with-jev-optional)). Its accuracy here has not been measured.
+
 ## [0.31.0] - 2026-12-03
 
 Search Console exports and Bing grounding queries through `track`, and the AI-cited sources ops job. Measured first as 0.31.0-rc.1 on https://serpvet.com ([evidence](docs/release-evidence/0.31.0.md)).

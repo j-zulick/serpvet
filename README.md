@@ -129,7 +129,7 @@ MCP endpoint: `http://127.0.0.1:8788/mcp` with the same bearer token. Web app: `
 
 | Check | Kind | Result |
 |---|---|---|
-| Gateway test suite (unit + integration, incl. a route × client × tool authorization matrix and WARC / citation / signed-package cases) | Fixture tests | 660 / 660 |
+| Gateway test suite (unit + integration, incl. a route × client × tool authorization matrix and WARC / citation / signed-package cases) | Fixture tests | 680 / 680 |
 | SSRF suite against a live stack: 50 attack cases across the gateway, browser, clearance and Firecrawl routes | Live stack | 0 content leaks, 0 blind hits |
 | NLI support scorer on 48 hand-labeled claim/passage pairs | Labeled set | 97.9 % accuracy, 0 false "supported" |
 | The same scorer on harder, out-of-domain pairs (VitaminC) | Labeled set | 67 % |

@@ -83,8 +83,28 @@ paragraph. That way any client can highlight it.
 | Integrity | The cleaned-text hash matches, the WARC digests are valid, and the WARC matches the evidence record. |
 | Quote | `present_at_locator`, `moved` (with its new position) or `missing` |
 | Drift (with `check_live=true`) | `unchanged`, `changed_quote_present`, `quote_removed`, `extraction_changed`, `page_gone`, `blocked_now`, `unreachable_now`, `not_checked` |
-| Support | NLI verdict (entailment / neutral / contradiction with probabilities). An optional local-LLM tie-break runs only for borderline scores. |
+| Support | NLI verdict (entailment / neutral / contradiction with probabilities). An optional tie-break (a local LLM, or [Jev](#a-second-check-with-jev-optional)) runs only for borderline scores. |
 | Availability | Whether the passage can still be retrieved live, from the local snapshot, or from a Wayback copy. |
+
+## A second check with Jev (optional)
+
+When the NLI scorer is unsure, the gateway can ask Jev, TypeSafe's decision model on OpenRouter, two yes/no questions:
+does the passage support the claim, and does it contradict it? It is billed and off by default.
+
+| Setting | Default | |
+|---|---|---|
+| `RESEARCH_SUPPORT_JEV_ENABLED` | `false` | Only `true` turns it on. It needs `RESEARCH_SUPPORT_NLI_URL` and `OPENROUTER_API_KEY`, and can't be combined with `RESEARCH_SUPPORT_LLM_URL`; otherwise the gateway refuses to start. |
+| `RESEARCH_SUPPORT_JEV_DAILY_USD` | `0` | Spend cap per UTC day, kept across restarts (2 at most). At 0 it is never called. |
+| `RESEARCH_SUPPORT_JEV_CALLERS` | `citations` | Any of `citations` (`verify_citation`), `ai_overviews` (the audit) and `answers` (answer-engine citations), comma-separated. They share the cap. |
+
+- **What leaves your server:** the claim and the cited passage, sent to OpenRouter. A passage over 4,000 characters (or
+  a claim over 1,000) is not sent.
+- **When it can't answer** (an error, a timeout, an unclear answer, the cap), the NLI verdict stands. It never retries.
+- **When it decides,** `method` ends in `->jev:typesafe/jev-1.14`. The same question is answered from a saved result
+  (hashes and probabilities only). `research_status` shows `support_jev`: the model, calls and spend today.
+- **To turn it off,** set `RESEARCH_SUPPORT_JEV_ENABLED=false` and restart the gateway.
+
+Jev's accuracy on SerpVet's claims has not been measured.
 
 ## Wayback (opt-in)
 

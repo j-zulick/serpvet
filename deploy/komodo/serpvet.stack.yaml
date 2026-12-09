@@ -72,6 +72,9 @@ services:
       RESEARCH_YACY_URL: ${YACY_URL:-}                     # your own YaCy index, asked by the gateway itself (Digest login); empty = off
       RESEARCH_YACY_USER: ${YACY_USER:-admin}
       RESEARCH_YACY_PASSWORD: ${YACY_PASSWORD:-}            # the Komodo secret, set in the stack Environment, never in this file
+      RESEARCH_BRAVE_API_KEY: ${BRAVE_API_KEY:-}            # Brave's Search API (paid, display-only); a Komodo secret in the stack Environment; empty = off
+      RESEARCH_BRAVE_API_MONTHLY_LIMIT: ${BRAVE_API_MONTHLY_LIMIT:-900}   # calls per UTC month, under the ~1,000 that Brave's $5 monthly credit buys
+      RESEARCH_BRAVE_API_DAILY_LIMIT: ${BRAVE_API_DAILY_LIMIT:-40}
       RESEARCH_PLANNER_URL: ${RESEARCH_PLANNER_URL:-http://llm:8080/v1}   # the local planner model (OpenAI-compatible); the default host only exists in deploy/compose.yaml
       RESEARCH_GOOGLE_LOCATION: ${RESEARCH_GOOGLE_LOCATION:-}   # default place for Google searches, e.g. "City, ST"; set in the Komodo stack Environment
       RESEARCH_BROWSER_FALLBACK_ENGINES: google              # asked when the open engines come back weak
@@ -176,12 +179,12 @@ services:
     mem_limit: 192m
     depends_on: [gateway]
 
-  # PageVet page guard (https://github.com/j-zulick/pagevet, integrations/serpvet, PageVet 1.0.0): the gateway sends each page
+  # PageVet page guard (https://github.com/j-zulick/pagevet, integrations/serpvet, PageVet 1.0.5): the gateway sends each page
   # it already read to POST /guard before a model reads it. Opt-in: add "pagevet" to COMPOSE_PROFILES and set
   # RESEARCH_PAGEVET_URL=http://pagevet:8790 in the stack Environment. pagevet-serve has no authentication, so it has no
   # published port and sits only on the internal "pagevet" network (no route out); it never fetches. Image pinned.
   pagevet:
-    image: ghcr.io/j-zulick/pagevet:1.0.0
+    image: ghcr.io/j-zulick/pagevet:1.0.5
     profiles: [pagevet]
     entrypoint: ["pagevet-serve", "--host", "0.0.0.0", "--port", "8790"]
     read_only: true

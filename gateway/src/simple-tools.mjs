@@ -278,7 +278,7 @@ export function createSimpleTools({ call, registry = null, store = () => null, a
       for (let look = 0; look < (a.looks || 1) && !signal?.aborted; look++) {
         let r;
         // a capture is a new observation: never answered from the search cache (repeated looks and drift would compare copies)
-        try { r = await registry.search({ query: a.query, engines: a.engines, device: c.device, session: c.session, location: c.location, language: c.language, num: a.num, fresh: true }, { signal, clientID: id }); }
+        try { r = await registry.search({ query: a.query, engines: a.engines, device: c.device, session: c.session, location: c.location, language: c.language, num: a.num, fresh: true, store: true }, { signal, clientID: id }); }
         catch (e) { runs.push({ status: e?.code || 'search_failed' }); continue; }
         const search_id = r.results.length || r.status === 'no_results' ? st.saveSearch(id, r, { source: 'serp', label: a.looks > 1 ? `look ${look + 1}/${a.looks}` : null }) : null;
         runs.push({ status: r.status, search_id, r });
@@ -321,9 +321,11 @@ export function createSimpleTools({ call, registry = null, store = () => null, a
     if (a.action === 'keywords') {
       if (!a.content) return { status: 'invalid_arguments', error: true, reason: 'keywords needs content' };
       const k = parseKeywords(a.content);
+      if (k.format === 'unrecognized_table') return { status: 'unrecognized_file', error: true, format: k.format, header: k.header,
+        reason: 'no keyword column: name it keyword, query, top queries, search term or grounding query (or send one keyword per line)' };
       if (!k.rows.length) return { status: 'no_keywords', error: true, format: k.format };
       if (a.list) { const st = store(); if (!st) return { status: 'serp_store_disabled', error: true }; st.saveKeywords(id, a.list, k.rows); }
-      return { status: 'ok', format: k.format, provider: k.provider, rows: k.rows.length, queries: k.queries.length, ...(a.list ? { saved_as: a.list } : {}),
+      return { status: 'ok', format: k.format, provider: k.provider, rows: k.rows.length, queries: k.queries.length, duplicates_dropped: k.duplicates_dropped, ...(a.list ? { saved_as: a.list } : {}),
         set_queries: k.queries.slice(0, 50).map(query => ({ query })), sample: k.rows.slice(0, 10),
         next: 'pass set_queries as the queries of a tracked set: track { set: { name, target_domain, queries } }' };
     }

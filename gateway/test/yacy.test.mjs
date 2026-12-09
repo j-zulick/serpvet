@@ -69,3 +69,23 @@ test('provider: a rejected login stops further calls; a non-Digest challenge is 
   const down = yacyProvider({ policy: { endpoint: 'http://y:8090', user: 'admin', password: 'x', timeoutMs: 5000 }, fetchImpl: async () => { throw new Error('ECONNREFUSED'); } });
   assert.equal((await down.run({ query: 'q' })).status, 'transport_error');
 });
+
+test('off-topic filter: keeps results holding half the query words, drops the rest, keeps what it cannot judge', async () => {
+  const { queryTerms, yacyOnTopic } = await import('../src/search/yacy.mjs');
+  assert.deepEqual(queryTerms('best running shoes for flat feet'), ['running', 'shoes', 'flat', 'feet']);
+  assert.deepEqual(queryTerms('site:example.com the'), []);
+  const items = [
+    { url: 'https://docs.example/python/library/os.html', title: 'os — Miscellaneous operating system interfaces', snippet: 'This module provides a portable way of using operating system dependent functionality.', rank: 1 },
+    { url: 'https://shoes.example/flat-feet', title: 'Running shoe guide', snippet: 'Stability picks for flat arches.', rank: 2 },
+    { url: 'https://example.org/x', title: 'PEP 779', snippet: null, rank: 3 },
+    { url: 'https://example.org/feet', title: 'Caring for your feet', snippet: 'Stretches and footwear tips for runners with flat feet.', rank: 4 },
+  ];
+  const r = yacyOnTopic(items, 'best running shoes for flat feet');
+  assert.deepEqual(r.items.map(x => x.url), ['https://shoes.example/flat-feet', 'https://example.org/x', 'https://example.org/feet']);
+  assert.deepEqual(r.items.map(x => x.rank), [1, 2, 3]); assert.equal(r.dropped, 1);
+  assert.equal(yacyOnTopic(items, 'the and').dropped, 0);
+  const fetchImpl = async () => new Response(JSON.stringify({ channels: [{ items: items.map(x => ({ link: x.url, title: x.title, description: x.snippet })) }] }), { status: 200 });
+  const p = yacyProvider({ policy: { endpoint: 'http://yacy.internal:8090', user: 'admin', password: 's3cret', timeoutMs: 5000 }, fetchImpl });
+  const out = await p.run({ query: 'best running shoes for flat feet', num: 10 });
+  assert.equal(out.items.length, 3); assert.equal(out.reason, 'off_topic_dropped:1');
+});

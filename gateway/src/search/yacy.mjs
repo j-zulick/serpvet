@@ -77,6 +77,30 @@ export function yacyItems(json, num = 10) {
   return out;
 }
 
+// Pure: the query's content words (lowercased, 3+ letters, common words and search filler dropped).
+const STOP = new Set('the and for with from that this what which who how why when where are was were will can you your our not but all any best top good vs versus near about into over under than then them they their its his her has have had does did doing get got per via'.split(' '));
+export function queryTerms(query) {
+  return [...new Set(String(query || '').toLowerCase().replace(/\b[a-z]+:\S+/g, ' ').split(/[^\p{L}\p{N}]+/u).filter(w => w.length >= 3 && !STOP.has(w)))].slice(0, 12);
+}
+
+// Pure: YaCy's own index ranks loosely, so a result is kept only when its title, snippet or URL holds at least half of
+// the query's content words (a word matches by its first 4+ letters, so "shoe" finds "shoes"). Queries with no content
+// words keep everything, and so do items with too little text to judge (no snippet and a title under 3 words).
+// Returns the kept items, re-ranked, and how many were dropped.
+export function yacyOnTopic(items, query) {
+  const terms = queryTerms(query);
+  if (!terms.length) return { items, dropped: 0 };
+  const need = Math.max(1, Math.ceil(terms.length / 2));
+  const stems = terms.map(t => t.length > 5 ? t.slice(0, Math.max(4, t.length - 3)) : t.length > 4 ? t.slice(0, 4) : t);
+  const kept = items.filter(x => {
+    if (!x.snippet && String(x.title || '').split(/\s+/).filter(Boolean).length < 3) return true;
+    const hay = `${x.title || ''} ${x.snippet || ''} ${decodeURIComponentSafe(x.url)}`.toLowerCase();
+    return stems.filter(st => hay.includes(st)).length >= need;
+  });
+  return { items: kept.map((x, i) => ({ ...x, rank: i + 1 })), dropped: items.length - kept.length };
+}
+function decodeURIComponentSafe(u) { try { return decodeURIComponent(String(u)); } catch { return String(u); } }
+
 export function yacyProvider({ policy, fetchImpl = fetch } = {}) {
   const endpoint = policy?.endpoint, user = policy?.user, password = policy?.password, timeoutMs = policy?.timeoutMs || 8000;
   let authFailed = false;
@@ -105,8 +129,8 @@ export function yacyProvider({ policy, fetchImpl = fetch } = {}) {
       } catch { return { status: signal?.aborted ? 'cancelled' : 'transport_error', items: [] }; }
       if (!res.ok) return { status: 'provider_error', items: [] };
       let j; try { j = await res.json(); } catch { return { status: 'bad_response', items: [] }; }
-      const items = yacyItems(j, num);
-      return { status: items.length ? 'ok' : 'no_results', items };
+      const { items, dropped } = yacyOnTopic(yacyItems(j, num), req.query);
+      return { status: items.length ? 'ok' : 'no_results', items, ...(dropped ? { reason: `off_topic_dropped:${dropped}` } : {}) };
     },
   };
 }

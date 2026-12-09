@@ -80,7 +80,7 @@ test('keyword import: Ahrefs and Semrush exports, plain lists, missing metrics s
   const s = parseKeywords(semrush);
   assert.equal(s.format, 'tsv'); assert.equal(s.provider, 'semrush'); assert.deepEqual([s.rows[0].volume, s.rows[0].difficulty, s.rows[0].intent], [2400, 28, 'informational']);
   const p = parseKeywords('# my list\nquiet kettle\nquiet kettle\nkettle for office\n');
-  assert.equal(p.format, 'text'); assert.deepEqual(p.queries, ['quiet kettle', 'kettle for office']); assert.equal(p.rows.length, 3);
+  assert.equal(p.format, 'text'); assert.deepEqual(p.queries, ['quiet kettle', 'kettle for office']); assert.equal(p.rows.length, 2); assert.equal(p.duplicates_dropped, 1);
   const store = new SerpStore({ file: ':memory:' });
   const tools = createSimpleTools({ call: async () => ({}), store: () => store });
   const r = await tools.handle('c1', 'track', simpleSchemas(z).track.parse({ action: 'keywords', content: ahrefs, list: 'kettles' }));
@@ -98,4 +98,22 @@ test('Bing AI Performance export: grounding queries become tracked-set queries, 
   const tools = createSimpleTools({ call: async () => ({}), store: () => store });
   const r = await tools.handle('c1', 'track', simpleSchemas(z).track.parse({ action: 'keywords', content: bing, list: 'bing-grounding' }));
   assert.equal(r.status, 'ok'); assert.equal(r.provider, 'bing_ai_performance'); assert.equal(r.set_queries[0].query, 'best crm for small teams');
+});
+
+test('keywords: a table with no keyword column is refused, not read as keywords; plain lists with commas still import', async () => {
+  const { parseKeywords } = await import('../src/serp/keywords.mjs');
+  const pages = parseKeywords('Page,Clicks,Impressions\nhttps://example.com/a,10,100\nhttps://example.com/b,5,80\n');
+  assert.equal(pages.format, 'unrecognized_table'); assert.deepEqual(pages.rows, []); assert.deepEqual(pages.header, ['Page', 'Clicks', 'Impressions']);
+  const plain = parseKeywords('red shoes, size 10\nblue shoes, size 9\n');
+  assert.equal(plain.format, 'text'); assert.deepEqual(plain.queries, ['red shoes', 'blue shoes']);
+  const gsc = parseKeywords('Top queries,Clicks,Impressions,CTR,Position\nsynthetic widget,4,40,10%,3.1\n');
+  assert.equal(gsc.format, 'csv'); assert.deepEqual(gsc.queries, ['synthetic widget']);
+});
+
+test('keywords: exact repeats are dropped and counted; same keyword with other metrics is kept', async () => {
+  const { parseKeywords } = await import('../src/serp/keywords.mjs');
+  const k = parseKeywords('Keyword,Volume\nWidget Guide,100\nwidget  guide,100\nwidget guide,90\nother,5\n');
+  assert.equal(k.rows.length, 3); assert.equal(k.duplicates_dropped, 1); assert.deepEqual(k.queries, ['Widget Guide', 'other']);
+  const t = parseKeywords('alpha\nalpha\nbeta\n');
+  assert.equal(t.rows.length, 2); assert.equal(t.duplicates_dropped, 1);
 });

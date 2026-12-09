@@ -213,7 +213,8 @@ async function wired(env) {
 
 test('R9: research_status shows Jev\'s model, calls and spend today when it is on, and nothing when it is off', async () => {
   const { status, logged } = await wired(on({ RESEARCH_SUPPORT_JEV_CALLERS: 'ai_overviews,answers' }));
-  assert.deepEqual(status.support_jev, { enabled: true, model: MODEL, callers: ['ai_overviews', 'answers'], calls_today: 2, spent_usd_today: 0.00004, daily_usd_cap: 1 });
+  assert.deepEqual(status.support_jev, { enabled: true, model: MODEL, callers: ['ai_overviews', 'answers'], calls_today: 2, spent_usd_today: 0.00004, daily_usd_cap: 1,
+    since_start: { asked: 2, answered_from_cache: 0, changed_nli_verdict: 2, agreed_with_nli: 0, kept_nli: { cap: 0, no_answer: 0, bad_answer: 0, other_model: 0, both: 0, partial_kept: 0, too_long: 0, nothing_to_check: 0, error: 0 } } });
   assert.ok(!JSON.stringify(status).includes(KEY)); assert.ok(!logged.join('\n').includes(KEY));
   const o = await wired(off()); assert.equal('support_jev' in o.status, false); assert.deepEqual(o.status.research_jobs.support, { nli: true, llm_tiebreak: null }); assert.equal(o.f.jev.length, 0);
 });

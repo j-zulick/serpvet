@@ -97,7 +97,7 @@ export function answersOf(r, set) {
     out[a.engine] = { status: 'ok', target_cited: Boolean(v.target?.cited), target_mentioned: Boolean(v.target?.mentioned),
       competitors_cited: Object.fromEntries(set.competitors.map(d => [d, Boolean(v.competitors?.[d]?.cited)])),
       cited_domains: (v.cited_domains || []).slice(0, 8), citations: (a.citations || []).length,
-      ...(c ? { checked: c.checked, supported: c.supported, partial: c.partial || 0, unsupported: c.unsupported, unreachable: (c.unreachable || 0) + (c.page_gone || 0) + (c.blocked || 0), citation_fidelity: c.citation_fidelity } : {}),
+      ...(c ? { checked: c.checked, supported: c.supported, partial: c.partial || 0, unsupported: c.unsupported, contradicted: c.contradicted || 0, unreachable: (c.unreachable || 0) + (c.page_gone || 0) + (c.blocked || 0), citation_fidelity: c.citation_fidelity } : {}),
       ...(a.answer_id ? { answer_id: a.answer_id } : {}) };
   }
   return out;
@@ -109,7 +109,7 @@ export function summarizeAnswers(queries, set) {
   const rate = (a, b) => b ? round(a / b) : null;
   return Object.fromEntries(engines.map(e => {
     const ok = queries.map(q => q.answers?.[e]).filter(x => x?.status === 'ok');
-    const sup = ok.reduce((n, x) => n + (x.supported || 0), 0), judged = ok.reduce((n, x) => n + (x.supported || 0) + (x.partial || 0) + (x.unsupported || 0), 0);
+    const sup = ok.reduce((n, x) => n + (x.supported || 0), 0), judged = ok.reduce((n, x) => n + (x.supported || 0) + (x.partial || 0) + (x.unsupported || 0) + (x.contradicted || 0), 0);
     return [e, { queries_answered: ok.length, queries_failed: queries.filter(q => q.answers?.[e] && q.answers[e].status !== 'ok').length,
       target_cited_queries: ok.filter(x => x.target_cited).length, target_citation_share: rate(ok.filter(x => x.target_cited).length, ok.length),
       target_mentioned_queries: ok.filter(x => x.target_mentioned).length, target_mention_share: rate(ok.filter(x => x.target_mentioned).length, ok.length),

@@ -82,6 +82,7 @@ services:
       CRAWLEE_URL: ${CRAWLEE_URL:-}
       CRAWLEE_TOKEN_FILE: /run/secrets/crawl.token
       RESEARCH_SUPPORT_NLI_URL: ${RESEARCH_SUPPORT_NLI_URL:-}
+      RESEARCH_SUPPORT_UNSURE_RANGE: ${RESEARCH_SUPPORT_UNSURE_RANGE:-}   # lo,hi: which scorer results count as unsure (empty = the scorer's own needs_llm)
       RESEARCH_SUPPORT_JEV_ENABLED: ${RESEARCH_SUPPORT_JEV_ENABLED:-false}   # Jev second check (billed, OPENROUTER_API_KEY): only "true" turns it on, and it needs RESEARCH_SUPPORT_NLI_URL
       RESEARCH_SUPPORT_JEV_DAILY_USD: ${RESEARCH_SUPPORT_JEV_DAILY_USD:-0}   # its spend cap per UTC day in US dollars; 0 = never called
       RESEARCH_SUPPORT_JEV_CALLERS: ${RESEARCH_SUPPORT_JEV_CALLERS:-citations}   # citations, ai_overviews, answers

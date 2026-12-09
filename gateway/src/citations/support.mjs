@@ -71,11 +71,15 @@ const probability = v => typeof v === 'number' && v >= 0 && v <= 1 ? v : null;
 // Jev as the second check. budget: a strict DailyUsd. cache: { get(key), set(key, answer) }. Never throws: anything but a
 // clear answer (a timeout, an HTTP error, a bad or missing answer, the cap, a passage that is too long) is 'unreviewed',
 // which keeps the first verdict. One request, no retries.
+// The returned scorer has counts(): what Jev did since the process started, in memory only. answered_from_cache is part of
+// asked, and every ask ends as exactly one of changed_nli_verdict, agreed_with_nli or a kept_nli reason.
+export const JEV_KEPT_REASONS = Object.freeze(['cap', 'no_answer', 'bad_answer', 'other_model', 'both', 'partial_kept', 'too_long', 'nothing_to_check', 'error']);
 export function jevSupportScorer({ apiKey, budget, cache, model = JEV_MODEL, fetchImpl = fetch, timeoutMs = 20000 } = {}) {
   if (model !== JEV_MODEL) throw new Error('jev_model_not_pinned');
   if (!apiKey || !budget || !cache) throw new Error('jev_key_budget_and_cache_required');
   const method = `jev:${model}`, pending = new Map();
-  const keep = why => ({ verdict: 'unreviewed', score: null, method: `${method}:${why}` });
+  const counts = { asked: 0, answered_from_cache: 0, changed_nli_verdict: 0, agreed_with_nli: 0, kept_nli: Object.fromEntries(JEV_KEPT_REASONS.map(k => [k, 0])) };
+  const keep = why => { counts.kept_nli[why] = (counts.kept_nli[why] || 0) + 1; return { verdict: 'unreviewed', score: null, method: `${method}:${why}` }; };
 
   // -> { supports, contradicts } (probabilities) or { failed: reason }
   async function ask(claim, passage) {
@@ -97,14 +101,16 @@ export function jevSupportScorer({ apiKey, budget, cache, model = JEV_MODEL, fet
     return supports === null || contradicts === null ? { failed: 'bad_answer' } : { supports, contradicts };
   }
 
-  return async ({ claim, passage }, first = null) => {
+  const scorer = async ({ claim, passage }, first = null) => {
+    counts.asked++;
     try {
       claim = String(claim ?? ''); passage = String(passage ?? '');
       if (!claim.trim() || !passage.trim()) return keep('nothing_to_check');
       if (passage.length > JEV_MAX_PASSAGE || claim.length > JEV_MAX_CLAIM) return keep('too_long');   // skipped, never cut
       const key = createHash('sha256').update(JSON.stringify([model, JEV_QUESTION_VERSION, claim, passage])).digest('hex');
       let a = cache.get(key);
-      if (!a) {
+      if (a) counts.answered_from_cache++;
+      else {
         if (!pending.has(key)) pending.set(key, ask(claim, passage).finally(() => pending.delete(key)));   // the same question asked twice at once is one call
         a = await pending.get(key);
         if (a.failed) return keep(a.failed);
@@ -114,9 +120,13 @@ export function jevSupportScorer({ apiKey, budget, cache, model = JEV_MODEL, fet
       if (yes && no) return keep('both');
       // "neither" does not argue against a partial verdict, so that one stands
       if (!yes && !no && first?.verdict === 'partial') return keep('partial_kept');
-      return { verdict: yes ? 'supported' : no ? 'contradicted' : 'unsupported', score: Math.round(a.supports * 1000) / 1000, method };
+      const verdict = yes ? 'supported' : no ? 'contradicted' : 'unsupported';
+      if (first?.verdict === verdict) counts.agreed_with_nli++; else counts.changed_nli_verdict++;
+      return { verdict, score: Math.round(a.supports * 1000) / 1000, method };
     } catch { return keep('error'); }
   };
+  scorer.counts = () => ({ ...counts, kept_nli: { ...counts.kept_nli } });
+  return scorer;
 }
 
 export function cascadeScorer({ nli, llm }) {

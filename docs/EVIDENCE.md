@@ -96,12 +96,16 @@ does the passage support the claim, and does it contradict it? It is billed and 
 | `RESEARCH_SUPPORT_JEV_ENABLED` | `false` | Only `true` turns it on. It needs `RESEARCH_SUPPORT_NLI_URL` and `OPENROUTER_API_KEY`, and can't be combined with `RESEARCH_SUPPORT_LLM_URL`; otherwise the gateway refuses to start. |
 | `RESEARCH_SUPPORT_JEV_DAILY_USD` | `0` | Spend cap per UTC day, kept across restarts (2 at most). At 0 it is never called. |
 | `RESEARCH_SUPPORT_JEV_CALLERS` | `citations` | Any of `citations` (`verify_citation`), `ai_overviews` (the audit) and `answers` (answer-engine citations), comma-separated. They share the cap. |
+| `RESEARCH_SUPPORT_UNSURE_RANGE` | empty | Which NLI results count as unsure, for Jev or the local LLM. Empty: the scorer's own `needs_llm`. `lo,hi` (for example `0.30,0.70`, 0 to 1): the gateway reads the scorer's scores with the scorer's rule, unsure when the larger of entailment and contradiction is in the range, or when a partial verdict has a part whose entailment is in it. An invalid value, or a range without `RESEARCH_SUPPORT_NLI_URL`, stops the gateway from starting. |
 
 - **What leaves your server:** the claim and the cited passage, sent to OpenRouter. A passage over 4,000 characters (or
   a claim over 1,000) is not sent.
 - **When it can't answer** (an error, a timeout, an unclear answer, the cap), the NLI verdict stands. It never retries.
 - **When it decides,** `method` ends in `->jev:typesafe/jev-1.14`. The same question is answered from a saved result
-  (hashes and probabilities only). `research_status` shows `support_jev`: the model, calls and spend today.
+  (hashes and probabilities only). `research_status` shows `support_jev`: the model, calls and spend today, and
+  `since_start`: how often it was asked since the gateway started, how many answers came from saved results, how often it
+  changed or agreed with the NLI verdict, and why the NLI verdict was kept (`cap`, `no_answer` for a timeout or an
+  error, `bad_answer`, `other_model`, `both`, `partial_kept`, `too_long`, `nothing_to_check`, `error`).
 - **To turn it off,** set `RESEARCH_SUPPORT_JEV_ENABLED=false` and restart the gateway.
 
 Jev's accuracy on SerpVet's claims has not been measured.

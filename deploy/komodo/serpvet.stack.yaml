@@ -181,12 +181,12 @@ services:
     mem_limit: 192m
     depends_on: [gateway]
 
-  # PageVet page guard (https://github.com/j-zulick/pagevet, integrations/serpvet, PageVet 1.0.0): the gateway sends each page
+  # PageVet page guard (https://github.com/j-zulick/pagevet, integrations/serpvet, PageVet 1.0.5): the gateway sends each page
   # it already read to POST /guard before a model reads it. Opt-in: add "pagevet" to COMPOSE_PROFILES and set
   # RESEARCH_PAGEVET_URL=http://pagevet:8790 in the stack Environment. pagevet-serve has no authentication, so it has no
   # published port and sits only on the internal "pagevet" network (no route out); it never fetches. Image pinned.
   pagevet:
-    image: ghcr.io/j-zulick/pagevet:1.0.0
+    image: ghcr.io/j-zulick/pagevet:1.0.5
     profiles: [pagevet]
     entrypoint: ["pagevet-serve", "--host", "0.0.0.0", "--port", "8790"]
     read_only: true

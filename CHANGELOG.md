@@ -17,6 +17,10 @@ All notable changes to this project are documented here. The format follows
 - **`RESEARCH_SUPPORT_UNSURE_RANGE`** (empty by default): which NLI results count as unsure and get the second step, read
   by the gateway from the scorer's scores. Empty keeps the scorer's own `needs_llm`.
 
+### Changed
+
+- **The page guard in the Komodo stack runs PageVet 1.0.5** (was 1.0.0; `required` and policy `high` unchanged).
+
 ### Fixed
 
 - **Answer-engine citation checks drop "contradicted".** When the scorer said a claim was contradicted, the check fell

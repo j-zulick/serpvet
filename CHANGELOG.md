@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The public search page's JSON download now records the response status, each engine's state and whether the answer came from the cache, plus a `capture` block that says what the page does not know: the rank is the fused display rank over the open web, and location, upstream session and organic depth are `null` (unknown). Result rows and the CSV download are unchanged. A missing or non-boolean value stays `null` rather than guessed.
+
 ## [0.32.0-rc.2] - 2026-12-11
 
 Second pre-release of 0.32.0: rc.1 plus the Firecrawl fix below.

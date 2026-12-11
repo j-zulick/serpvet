@@ -8,7 +8,7 @@
   "scripts": {
     "start": "node server.mjs",
     "demo": "node demo/replay-gateway.mjs",
-    "test": "node --test test/server.test.mjs test/grid.test.mjs test/site.test.mjs",
+    "test": "node --test test/server.test.mjs test/grid.test.mjs test/site.test.mjs test/site-export.test.mjs",
     "test:browser": "node test/browser-checks.mjs"
   },
   "devDependencies": {

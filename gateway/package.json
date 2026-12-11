@@ -1,6 +1,6 @@
 {
   "name": "serpvet-gateway",
-  "version": "0.32.0-rc.1",
+  "version": "0.32.0-rc.2",
   "description": "MCP/HTTP research gateway: routed search, SSRF-safe reading, research jobs with exact-quote citations, WARC evidence and citation re-verification.",
   "license": "Apache-2.0",
   "type": "module",

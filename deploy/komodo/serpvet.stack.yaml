@@ -16,6 +16,7 @@
 #        RESEARCH_ALLOWED_HOSTS=localhost,127.0.0.1,gateway,search.example.com
 #        CRAWLEE_URL=                                     a crawlee-server, for the crawl tools
 #        RESEARCH_SUPPORT_NLI_URL=                        a claim-support scorer
+#        RESEARCH_SUPPORT_JEV_ENABLED=false               a billed second check when that scorer is unsure (docs/EVIDENCE.md)
 #        RESEARCH_WORKER_SOCKET= / RESEARCH_BROKER_SOCKET=  the render / PDF / OCR extractor, with SERPVET_EXTRACTOR_DIR
 #   4. Deploy. Komodo shows the gateway and app as healthy when /healthz answers.
 # Upgrade: change the version in the three image lines, Deploy, wait for "healthy".
@@ -43,7 +44,7 @@ services:
 
   gateway:
     <<: *hardened
-    image: ghcr.io/j-zulick/serpvet-gateway:0.31.0
+    image: ghcr.io/j-zulick/serpvet-gateway:0.32.0-rc.1
     # provider.env holds optional provider keys (one NAME=value per line); it may be absent.
     command: ["node", "--env-file-if-exists=/run/secrets/provider.env", "src/server.mjs"]
     environment:
@@ -81,6 +82,10 @@ services:
       CRAWLEE_URL: ${CRAWLEE_URL:-}
       CRAWLEE_TOKEN_FILE: /run/secrets/crawl.token
       RESEARCH_SUPPORT_NLI_URL: ${RESEARCH_SUPPORT_NLI_URL:-}
+      RESEARCH_SUPPORT_UNSURE_RANGE: ${RESEARCH_SUPPORT_UNSURE_RANGE:-}   # lo,hi: which scorer results count as unsure (empty = the scorer's own needs_llm)
+      RESEARCH_SUPPORT_JEV_ENABLED: ${RESEARCH_SUPPORT_JEV_ENABLED:-false}   # Jev second check (billed, OPENROUTER_API_KEY): only "true" turns it on, and it needs RESEARCH_SUPPORT_NLI_URL
+      RESEARCH_SUPPORT_JEV_DAILY_USD: ${RESEARCH_SUPPORT_JEV_DAILY_USD:-0}   # its spend cap per UTC day in US dollars; 0 = never called
+      RESEARCH_SUPPORT_JEV_CALLERS: ${RESEARCH_SUPPORT_JEV_CALLERS:-citations}   # citations, ai_overviews, answers
       RESEARCH_WORKER_SOCKET: ${RESEARCH_WORKER_SOCKET:-}
       RESEARCH_BROKER_SOCKET: ${RESEARCH_BROKER_SOCKET:-}
       RESEARCH_PAGEVET_URL: ${RESEARCH_PAGEVET_URL:-}             # PageVet page guard (service "pagevet", profile "pagevet"); empty = off
@@ -126,7 +131,7 @@ services:
 
   camoufox-reader:
     <<: *hardened
-    image: ghcr.io/j-zulick/serpvet-camoufox-reader:0.31.0
+    image: ghcr.io/j-zulick/serpvet-camoufox-reader:0.32.0-rc.1
     read_only: false            # the browser needs a writable profile directory
     environment:
       CAMOUFOX_UULE_PLUS: ${CAMOUFOX_UULE_PLUS:-literal}   # how uule's "+" is sent: literal (honoured by Google) or encoded (%2B, ignored)
@@ -135,7 +140,7 @@ services:
 
   app:
     <<: *hardened
-    image: ghcr.io/j-zulick/serpvet-app:0.31.0
+    image: ghcr.io/j-zulick/serpvet-app:0.32.0-rc.1
     environment:
       PORT: "8792"
       GATEWAY_URL: http://gateway:8788
@@ -153,7 +158,7 @@ services:
   app-public:
     <<: *hardened
     profiles: [public]
-    image: ghcr.io/j-zulick/serpvet-app:0.31.0
+    image: ghcr.io/j-zulick/serpvet-app:0.32.0-rc.1
     environment:
       APP_MODE: public
       PORT: "8793"
@@ -176,12 +181,12 @@ services:
     mem_limit: 192m
     depends_on: [gateway]
 
-  # PageVet page guard (https://github.com/j-zulick/pagevet, integrations/serpvet, PageVet 1.0.0): the gateway sends each page
+  # PageVet page guard (https://github.com/j-zulick/pagevet, integrations/serpvet, PageVet 1.0.5): the gateway sends each page
   # it already read to POST /guard before a model reads it. Opt-in: add "pagevet" to COMPOSE_PROFILES and set
   # RESEARCH_PAGEVET_URL=http://pagevet:8790 in the stack Environment. pagevet-serve has no authentication, so it has no
   # published port and sits only on the internal "pagevet" network (no route out); it never fetches. Image pinned.
   pagevet:
-    image: ghcr.io/j-zulick/pagevet:1.0.0
+    image: ghcr.io/j-zulick/pagevet:1.0.5
     profiles: [pagevet]
     entrypoint: ["pagevet-serve", "--host", "0.0.0.0", "--port", "8790"]
     read_only: true

@@ -18,7 +18,7 @@ text: the text a person sees, with hidden channels dropped and instruction-like 
 PageVet is deterministic (no model, no key). Off by default; with the variable unset nothing changes. Use
 PageVet 0.5.0 or later: earlier versions refuse a request that carries both `url` and `html`. The gateway also
 accepts the older answer shapes (`removed` as counts per channel, `max_severity: null`). In the Komodo stack, add
-`pagevet` to `COMPOSE_PROFILES` and set `RESEARCH_PAGEVET_URL=http://pagevet:8790`: the `pagevet` service (PageVet 1.0.0,
+`pagevet` to `COMPOSE_PROFILES` and set `RESEARCH_PAGEVET_URL=http://pagevet:8790`: the `pagevet` service (PageVet 1.0.5,
 pinned) runs read-only with no published port, on an internal network the gateway shares and nothing else reaches. In the stack file the guard is required by default (`RESEARCH_PAGEVET_REQUIRED=true`): a page PageVet can't check is
 kept out of model context and listed as `guard_unavailable`; set it to `false` to fail open.
 
@@ -83,8 +83,32 @@ paragraph. That way any client can highlight it.
 | Integrity | The cleaned-text hash matches, the WARC digests are valid, and the WARC matches the evidence record. |
 | Quote | `present_at_locator`, `moved` (with its new position) or `missing` |
 | Drift (with `check_live=true`) | `unchanged`, `changed_quote_present`, `quote_removed`, `extraction_changed`, `page_gone`, `blocked_now`, `unreachable_now`, `not_checked` |
-| Support | NLI verdict (entailment / neutral / contradiction with probabilities). An optional local-LLM tie-break runs only for borderline scores. |
+| Support | NLI verdict (entailment / neutral / contradiction with probabilities). An optional tie-break (a local LLM, or [Jev](#a-second-check-with-jev-optional)) runs only for borderline scores. |
 | Availability | Whether the passage can still be retrieved live, from the local snapshot, or from a Wayback copy. |
+
+## A second check with Jev (optional)
+
+When the NLI scorer is unsure, the gateway can ask Jev, TypeSafe's decision model on OpenRouter, two yes/no questions:
+does the passage support the claim, and does it contradict it? It is billed and off by default.
+
+| Setting | Default | |
+|---|---|---|
+| `RESEARCH_SUPPORT_JEV_ENABLED` | `false` | Only `true` turns it on. It needs `RESEARCH_SUPPORT_NLI_URL` and `OPENROUTER_API_KEY`, and can't be combined with `RESEARCH_SUPPORT_LLM_URL`; otherwise the gateway refuses to start. |
+| `RESEARCH_SUPPORT_JEV_DAILY_USD` | `0` | Spend cap per UTC day, kept across restarts (2 at most). At 0 it is never called. |
+| `RESEARCH_SUPPORT_JEV_CALLERS` | `citations` | Any of `citations` (`verify_citation`), `ai_overviews` (the audit) and `answers` (answer-engine citations), comma-separated. They share the cap. |
+| `RESEARCH_SUPPORT_UNSURE_RANGE` | empty | Which NLI results count as unsure, for Jev or the local LLM. Empty: the scorer's own `needs_llm`. `lo,hi` (for example `0.30,0.70`, 0 to 1): the gateway reads the scorer's scores with the scorer's rule, unsure when the larger of entailment and contradiction is in the range, or when a partial verdict has a part whose entailment is in it. An invalid value, or a range without `RESEARCH_SUPPORT_NLI_URL`, stops the gateway from starting. |
+
+- **What leaves your server:** the claim and the cited passage, sent to OpenRouter. A passage over 4,000 characters (or
+  a claim over 1,000) is not sent.
+- **When it can't answer** (an error, a timeout, an unclear answer, the cap), the NLI verdict stands. It never retries.
+- **When it decides,** `method` ends in `->jev:typesafe/jev-1.14`. The same question is answered from a saved result
+  (hashes and probabilities only). `research_status` shows `support_jev`: the model, calls and spend today, and
+  `since_start`: how often it was asked since the gateway started, how many answers came from saved results, how often it
+  changed or agreed with the NLI verdict, and why the NLI verdict was kept (`cap`, `no_answer` for a timeout or an
+  error, `bad_answer`, `other_model`, `both`, `partial_kept`, `too_long`, `nothing_to_check`, `error`).
+- **To turn it off,** set `RESEARCH_SUPPORT_JEV_ENABLED=false` and restart the gateway.
+
+Jev's accuracy on SerpVet's claims has not been measured.
 
 ## Wayback (opt-in)
 

@@ -6,6 +6,32 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.32.0-rc.1] - 2026-12-11
+
+First pre-release of 0.32.0, for live measurement: contradicted citations no longer count as support, Jev as an optional second check on claim support (off by default), its counts in `research_status`, an adjustable unsure range, and the page guard on PageVet 1.0.5.
+
+### Added
+
+- **Jev as an optional second check on claim support** (billed, off by default): when the NLI scorer is unsure, TypeSafe's
+  Jev on OpenRouter answers whether the passage supports or contradicts the claim. It has its own switch, a daily dollar
+  cap that starts at $0, and a setting for which checks use it
+  ([docs/EVIDENCE.md](docs/EVIDENCE.md#a-second-check-with-jev-optional)). Its accuracy here has not been measured.
+  `research_status.support_jev.since_start` counts what it did since the gateway started: asked, answered from a saved
+  result, changed or agreed with the NLI verdict, and each reason the NLI verdict was kept.
+- **`RESEARCH_SUPPORT_UNSURE_RANGE`** (empty by default): which NLI results count as unsure and get the second step, read
+  by the gateway from the scorer's scores. Empty keeps the scorer's own `needs_llm`.
+
+### Changed
+
+- **The page guard in the Komodo stack runs PageVet 1.0.5** (was 1.0.0; `required` and policy `high` unchanged).
+
+### Fixed
+
+- **Answer-engine citation checks drop "contradicted".** When the scorer said a claim was contradicted, the check fell
+  back to word overlap, which reads "open on Saturday mornings" against "never open on Saturday mornings" as supported.
+  The verdict is now kept, ranks below unsupported when a citation's best claim is picked, and is counted in the answer
+  and tracking summaries (`contradicted`, and in the denominator of `citation_fidelity`).
+
 ## [0.31.0] - 2026-12-03
 
 Search Console exports and Bing grounding queries through `track`, and the AI-cited sources ops job. Measured first as 0.31.0-rc.1 on https://serpvet.com ([evidence](docs/release-evidence/0.31.0.md)).

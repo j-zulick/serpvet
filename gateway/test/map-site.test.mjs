@@ -19,6 +19,14 @@ test('map keeps same-host http(s) links, dedupes, strips fragments, honours limi
   assert.equal(r.dropped_off_site, 4);
 });
 
+test('map reads the v2 answer shape: every link a { url } object (as live Firecrawl v2 returns)', async () => {
+  const body = { success: true, id: 'x', links: [{ url: 'https://quotes.example/' }, { url: 'https://quotes.example/login' }, { url: 'https://quotes.example/login#f' }, { url: 'https://other.example/' }, {}] };
+  const r = await new FirecrawlReader({ policy, fetchImpl: async () => new Response(JSON.stringify(body), { status: 200 }) }).map('https://quotes.example/', { limit: 10 });
+  assert.equal(r.status, 'ok');
+  assert.deepEqual(r.links, [{ url: 'https://quotes.example/' }, { url: 'https://quotes.example/login' }]);
+  assert.equal(r.dropped_off_site, 2);
+});
+
 test('map failures are structured and count towards cooldown', async () => {
   const rd = new FirecrawlReader({ policy, fetchImpl: async () => new Response('x', { status: 500 }) });
   for (let i = 0; i < 3; i++) assert.equal((await rd.map('https://a.example/')).outcome, 'http_500');

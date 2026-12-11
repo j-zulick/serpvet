@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.32.0-rc.1] - 2026-12-11
+
+First pre-release of 0.32.0, for live measurement: contradicted citations no longer count as support, Jev as an optional second check on claim support (off by default), its counts in `research_status`, an adjustable unsure range, and the page guard on PageVet 1.0.5.
+
 ### Added
 
 - **Jev as an optional second check on claim support** (billed, off by default): when the NLI scorer is unsure, TypeSafe's

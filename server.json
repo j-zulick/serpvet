@@ -4,11 +4,11 @@
   "title": "SerpVet",
   "description": "Self-hosted search and research: what each engine showed, by device and session, with quote-checked answers.",
   "repository": { "url": "https://github.com/j-zulick/serpvet", "source": "github" },
-  "version": "0.31.0",
+  "version": "0.32.0-rc.1",
   "packages": [
     {
       "registryType": "oci",
-      "identifier": "ghcr.io/j-zulick/serpvet-gateway:0.31.0",
+      "identifier": "ghcr.io/j-zulick/serpvet-gateway:0.32.0-rc.1",
       "transport": { "type": "streamable-http", "url": "http://localhost:8788/mcp" }
     }
   ]

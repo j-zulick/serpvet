@@ -1,4 +1,4 @@
-// map_site (Firecrawl /v1/map).
+// map_site (Firecrawl /v2/map).
 import test from 'node:test'; import assert from 'node:assert/strict';
 import { mkdtempSync } from 'node:fs';
 import { FirecrawlReader, firecrawlPolicy } from '../src/firecrawl-reader.mjs';
@@ -12,11 +12,19 @@ test('map keeps same-host http(s) links, dedupes, strips fragments, honours limi
     'https://docs.example.com/a', { url: 'https://docs.example.com/b#top', title: 'B', description: 'About B' }, 'https://docs.example.com/b', 'https://evil.example/x',
     'javascript:alert(1)', 'https://user:pw@docs.example.com/c', 'not a url', 'https://docs.example.com/d', 'https://docs.example.com/e'] }), { status: 200 }); };
   const r = await new FirecrawlReader({ policy, fetchImpl }).map('https://docs.example.com/', { limit: 3, search: 'install' });
-  assert.equal(sent.url, 'http://127.0.0.1:3002/v1/map'); assert.equal(sent.auth, 'Bearer k');
+  assert.equal(sent.url, 'http://127.0.0.1:3002/v2/map'); assert.equal(sent.auth, 'Bearer k');
   assert.deepEqual(sent.body, { url: 'https://docs.example.com/', limit: 3, includeSubdomains: false, search: 'install' });
   assert.equal(r.status, 'ok');
   assert.deepEqual(r.links, [{ url: 'https://docs.example.com/a' }, { url: 'https://docs.example.com/b', title: 'B', description: 'About B' }, { url: 'https://docs.example.com/d' }]);
   assert.equal(r.dropped_off_site, 4);
+});
+
+test('map reads the v2 answer shape: every link a { url } object (as live Firecrawl v2 returns)', async () => {
+  const body = { success: true, id: 'x', links: [{ url: 'https://quotes.example/' }, { url: 'https://quotes.example/login' }, { url: 'https://quotes.example/login#f' }, { url: 'https://other.example/' }, {}] };
+  const r = await new FirecrawlReader({ policy, fetchImpl: async () => new Response(JSON.stringify(body), { status: 200 }) }).map('https://quotes.example/', { limit: 10 });
+  assert.equal(r.status, 'ok');
+  assert.deepEqual(r.links, [{ url: 'https://quotes.example/' }, { url: 'https://quotes.example/login' }]);
+  assert.equal(r.dropped_off_site, 2);
 });
 
 test('map failures are structured and count towards cooldown', async () => {

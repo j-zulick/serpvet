@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.32.0-rc.2] - 2026-12-11
+
+Second pre-release of 0.32.0: rc.1 plus the Firecrawl fix below.
+
+### Fixed
+
+- Firecrawl reading (`read_page` fallback) and `map_site` work again. Firecrawl removed its `/v1` endpoints (they answer `ENDPOINT_REMOVED`; seen on the self-hosted server from 2026-12-10), so every Firecrawl call failed. The gateway now calls `POST /v2/scrape` and `POST /v2/map` with the same request bodies; `/v2/map` returns `{ url }` link objects, which were already accepted.
+
 ## [0.32.0-rc.1] - 2026-12-11
 
 First pre-release of 0.32.0, for live measurement: contradicted citations no longer count as support, Jev as an optional second check on claim support (off by default), its counts in `research_status`, an adjustable unsure range, and the page guard on PageVet 1.0.5.

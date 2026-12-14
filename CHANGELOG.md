@@ -6,9 +6,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.32.0] - 2026-12-13
+
+### Added
+
+- Optional Jev passage checking for unsure claim-support results. Jev is off by default and its daily cap defaults to zero. Research status reports the second-check outcomes. An empty uncertainty range preserves the NLI scorer's existing behavior.
+
 ### Changed
 
 - The public search page's JSON download now records the response status, each engine's state and whether the answer came from the cache, plus a `capture` block that says what the page does not know: the rank is the fused display rank over the open web, and location, upstream session and organic depth are `null` (unknown). Result rows and the CSV download are unchanged. A missing or non-boolean value stays `null` rather than guessed.
+
+- Pin the page guard to PageVet 1.0.5.
+
+### Fixed
+
+- Keep a contradicted citation verdict in the ranking and denominator instead of falling back to word overlap.
+- Use Firecrawl's v2 scrape and map endpoints.
 
 ## [0.32.0-rc.2] - 2026-12-11
 

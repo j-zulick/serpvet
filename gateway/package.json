@@ -13,7 +13,7 @@
     "test": "node --test test/*.test.mjs"
   },
   "dependencies": {
-    "@modelcontextprotocol/server": "2.4.0",
+    "@modelcontextprotocol/server": "2.5.0",
     "@modelcontextprotocol/node": "2.1.2",
     "ipaddr.js": "2.5.0",
     "node-html-markdown": "2.0.0",

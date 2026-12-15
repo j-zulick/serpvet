@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.33.0-rc.1] - 2026-12-15
+
+First pre-release of 0.33.0, for live measurement: Brave's Search API as an optional engine (off until a key is set),
+YaCy's off-topic results dropped, keyword-import fixes and dependency updates.
+
 ### Added
 
 - **Brave's Search API as an optional engine, `brave_api`** (paid, off until a key is set). From the server's address
@@ -25,6 +30,11 @@ All notable changes to this project are documented here. The format follows
   a page report as keywords, accepts Search Console's `Top queries` column, and drops exact repeat rows
   (`duplicates_dropped`).
 - The default crawlee-server image in `deploy/compose.yaml` is 2.3.1 (the docs require 2.3 or later).
+
+### Security
+
+- Dependency updates: `@modelcontextprotocol/server` 2.5.0 and `node-html-parser` 9.0.17 in the gateway,
+  `playwright-core` 1.66.0 in the app.
 
 ## [0.32.0] - 2026-12-13
 

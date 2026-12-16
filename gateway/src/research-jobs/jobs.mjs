@@ -14,7 +14,7 @@ import { SqliteJobStore } from './store.mjs';
 import { buildEvidence, validateCitations, assertNoSecretFields, locate } from './evidence.mjs';
 import { captureToWarc } from '../citations/warc.mjs';
 import { verifyCitation } from '../citations/verify.mjs';
-import { createSupportScorer } from '../citations/nli-service.mjs';
+import { createSupportScorer, createJev } from '../citations/nli-service.mjs';
 import { waybackPolicy, WaybackArchiver, safeToArchive } from '../citations/wayback.mjs';
 import { canonicalJSON, reportHash, verifyReport, safeExportName, toMarkdown, toJSON, toDocx } from './export.mjs';
 import { buildPackage } from '../citations/package.mjs';
@@ -140,7 +140,7 @@ Signer key fingerprint (SHA-256 of the SPKI DER): ${fp}
 Compare it with the fingerprint the publisher announces; the key inside the package only proves integrity, not identity.
 `;
 
-export function createResearchJobs({ env = process.env, call, store, fetchImpl = fetch, now = Date.now, stateDir, modelSummary = null, waybackSleep, pageGuard } = {}) {
+export function createResearchJobs({ env = process.env, call, store, fetchImpl = fetch, now = Date.now, stateDir, modelSummary = null, waybackSleep, pageGuard, jev } = {}) {
   const root = join(stateDir || env.RESEARCH_STATE_DIR || './state', 'research-jobs');
   // Lazy: the store (and startup recovery) is created on first use or by init(), never at import/construction.
   let db = store || null, recovered = null;
@@ -153,7 +153,8 @@ export function createResearchJobs({ env = process.env, call, store, fetchImpl =
   // Skip WARC capture when free disk drops below this fraction (default 15 %; 0 disables the guard).
   const warcMinFree = Math.min(1, Math.max(0, Number(env.RESEARCH_WARC_MIN_FREE ?? 0.15) || 0));
   const wbPolicy = waybackPolicy(env);
-  const support = createSupportScorer(env, fetchImpl);   // support-20261110: null unless RESEARCH_SUPPORT_NLI_URL / _LLM_URL set
+  // support-20261110: null unless RESEARCH_SUPPORT_NLI_URL / _LLM_URL set. The platform passes its one Jev check (or null).
+  const support = createSupportScorer(env, fetchImpl, { caller: 'citations', jev: jev !== undefined ? jev : createJev(env, { fetchImpl, stateDir: stateDir || env.RESEARCH_STATE_DIR || './state' }) });
   const wayback = new WaybackArchiver({ policy: wbPolicy, fetchImpl, now, ...(waybackSleep ? { sleep: waybackSleep } : {}) });
   const archiving = new Set();
   const warcPath = (jobID, sourceID) => join(root, 'warc', jobID, sourceID + '.warc.gz');

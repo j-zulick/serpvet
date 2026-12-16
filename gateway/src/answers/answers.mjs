@@ -116,9 +116,9 @@ function shorten(r) {
 export function summarizeAnswers(rows, { target_domain = null } = {}) {
   const ok = rows.filter(r => r.status === 'ok');
   const sum = k => ok.reduce((n, r) => n + (r.check_summary?.[k] || 0), 0);
-  const judged = sum('supported') + sum('partial') + sum('unsupported');
+  const judged = sum('supported') + sum('partial') + sum('unsupported') + sum('contradicted');
   return { engines_asked: rows.length, engines_answered: ok.length, citations: ok.reduce((n, r) => n + (r.citations?.length || 0), 0), citations_checked: sum('checked'),
-    supported: sum('supported'), partial: sum('partial'), unsupported: sum('unsupported'), unreachable: sum('unreachable') + sum('page_gone') + sum('blocked'),
+    supported: sum('supported'), partial: sum('partial'), unsupported: sum('unsupported'), contradicted: sum('contradicted'), unreachable: sum('unreachable') + sum('page_gone') + sum('blocked'),
     citation_fidelity: judged ? Math.round(sum('supported') / judged * 1000) / 1000 : null,
     ...(target_domain ? { target_cited_by: ok.filter(r => r.visibility?.target?.cited).map(r => r.engine), target_mentioned_by: ok.filter(r => r.visibility?.target?.mentioned).map(r => r.engine) } : {}),
     cost_usd: Math.round(ok.reduce((n, r) => n + (r.cost_usd || 0), 0) * 10000) / 10000 };

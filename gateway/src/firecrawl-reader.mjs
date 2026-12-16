@@ -1,5 +1,6 @@
 // Optional Firecrawl reader for the research gateway.
 // Firecrawl is a fallback extractor: plain search and native reading never depend on it.
+// Firecrawl removed its /v1 endpoints (ENDPOINT_REMOVED since 2026-12-10); /v2/scrape and /v2/map take the same bodies.
 
 export function firecrawlPolicy(env = {}) {
   const flag = env.RESEARCH_FIRECRAWL_ENABLED || 'false';
@@ -52,7 +53,7 @@ export class FirecrawlReader {
     const timeout = AbortSignal.timeout(this.policy.timeoutMs);
     const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
     try {
-      const res = await this.fetch(this.policy.endpoint + '/v1/scrape', {
+      const res = await this.fetch(this.policy.endpoint + '/v2/scrape', {
         method: 'POST', signal: combined,
         headers: { 'content-type': 'application/json', authorization: 'Bearer ' + this.policy.apiKey },
         body: JSON.stringify({ url, formats: ['markdown'], maxAge: maxAgeMs, timeout: this.policy.timeoutMs - 500 }),
@@ -81,7 +82,7 @@ export class FirecrawlReader {
       return fail(error?.name === 'TimeoutError' ? 'timeout' : 'transport_error');
     } finally { this.active--; }
   }
-  // list a site's URLs with Firecrawl /v1/map (sitemap + crawl discovery). Same quota, cooldown and
+  // list a site's URLs with Firecrawl /v2/map (sitemap + crawl discovery). Same quota, cooldown and
   // concurrency limits as read(); only http(s) links on the start URL's hostname are returned.
   async map(url, { signal, limit = 100, search = null } = {}) {
     this.counters.calls++;
@@ -95,7 +96,7 @@ export class FirecrawlReader {
     const timeout = AbortSignal.timeout(this.policy.timeoutMs);
     const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
     try {
-      const res = await this.fetch(this.policy.endpoint + '/v1/map', {
+      const res = await this.fetch(this.policy.endpoint + '/v2/map', {
         method: 'POST', signal: combined,
         headers: { 'content-type': 'application/json', authorization: 'Bearer ' + this.policy.apiKey },
         body: JSON.stringify({ url, limit, includeSubdomains: false, ...(search ? { search } : {}) }),

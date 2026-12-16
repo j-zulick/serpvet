@@ -10,8 +10,8 @@
 // results forbid storing, crawling or analysing them (docs/SEARCH.md#google-grounded-answers). So Gemini runs here with
 // OpenRouter's Exa engine, whose results SerpVet may check and keep; the Google-grounded route stays display-only in the
 // grounded_answer tool. RESEARCH_ANSWER_GEMINI_SEARCH can't be set to native.
-import { readFileSync, writeFileSync, mkdirSync, renameSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
+import { DailyUsd } from '../daily-usd.mjs';
 import { llmExtras } from '../llm-extras.mjs';
 
 export const OPENROUTER_CHAT_URL = 'https://openrouter.ai/api/v1/chat/completions';
@@ -118,26 +118,20 @@ export function parseCompletion(body) {
 
 export class OpenRouterAnswerEngines {
   constructor({ policy, fetchImpl = fetch, now = () => Date.now(), stateFile = null }) {
-    this.policy = policy; this.fetch = fetchImpl; this.now = now; this.stateFile = stateFile;
-    this.day = null; this.spent = 0; this.calls = 0; this.counters = { ok: 0, failed: 0, refused_budget: 0 };
-    if (stateFile) { try { const s = JSON.parse(readFileSync(stateFile, 'utf8')); if (typeof s.day === 'string' && Number.isFinite(s.spent) && Number.isInteger(s.calls)) { this.day = s.day; this.spent = s.spent; this.calls = s.calls; } } catch {} }
+    this.policy = policy; this.fetch = fetchImpl; this.now = now;
+    this.money = new DailyUsd({ capUsd: policy.dailyUsd, callLimit: policy.dailyCalls, stateFile, now });
+    this.counters = { ok: 0, failed: 0, refused_budget: 0 };
   }
   get names() { return Object.keys(this.policy.engines); }
-  #roll() { const d = new Date(this.now()).toISOString().slice(0, 10); if (d !== this.day) { this.day = d; this.spent = 0; this.calls = 0; } }
-  #persist() {
-    if (!this.stateFile) return;
-    try { mkdirSync(dirname(this.stateFile), { recursive: true }); const tmp = this.stateFile + '.tmp'; writeFileSync(tmp, JSON.stringify({ day: this.day, spent: this.spent, calls: this.calls })); renameSync(tmp, this.stateFile); } catch {}
-  }
-  budget() { this.#roll(); return { spent_usd_today: Math.round(this.spent * 10000) / 10000, daily_usd_cap: this.policy.dailyUsd, calls_today: this.calls, daily_call_limit: this.policy.dailyCalls }; }
+  budget() { const { spent, calls } = this.money.today(); return { spent_usd_today: Math.round(spent * 10000) / 10000, daily_usd_cap: this.policy.dailyUsd, calls_today: calls, daily_call_limit: this.policy.dailyCalls }; }
   status() { return { enabled: true, engines: Object.fromEntries(Object.entries(this.policy.engines).map(([k, e]) => [k, { model: e.model, search: e.search }])), ...this.budget(), counters: { ...this.counters } }; }
 
   async ask({ engine, question }, { signal } = {}) {
     const e = this.policy.engines[engine];
     if (!e) return { status: 'unknown_engine', error: true, engine };
-    this.#roll();
-    if (this.calls >= this.policy.dailyCalls || this.spent + this.policy.reserveUsd > this.policy.dailyUsd) { this.counters.refused_budget++; return { status: 'answer_budget_exhausted', error: true, engine, budget: this.budget() }; }
     // the reserve is charged up front (and kept on failure), so concurrent calls can't overrun the cap
-    this.calls++; this.spent += this.policy.reserveUsd; this.#persist();
+    const hold = this.money.reserve(this.policy.reserveUsd);
+    if (!hold) { this.counters.refused_budget++; return { status: 'answer_budget_exhausted', error: true, engine, budget: this.budget() }; }
     const extras = llmExtras(OPENROUTER_CHAT_URL, this.policy.env, e.model);
     // reasoning models spend max_tokens on hidden reasoning first (measured: gpt-5-mini returned an empty answer at 700):
     // ask for low effort and leave the reasoning out of the response
@@ -158,8 +152,7 @@ export class OpenRouterAnswerEngines {
     let j; try { j = await res.json(); } catch { this.counters.failed++; return { status: 'answer_failed', error: true, engine, reason: 'invalid_json', budget: this.budget() }; }
     const p = parseCompletion(j);
     // charge what OpenRouter reports; without a report the whole reserve stays charged
-    if (p.cost_usd != null) { this.spent += p.cost_usd - this.policy.reserveUsd; if (this.spent < 0) this.spent = 0; }
-    this.#persist();
+    if (p.cost_usd != null) this.money.settle(hold, p.cost_usd);
     this.counters[p.answer ? 'ok' : 'failed']++;
     const finish = typeof j?.choices?.[0]?.finish_reason === 'string' ? j.choices[0].finish_reason.slice(0, 40) : null;
     return { status: p.answer ? 'ok' : 'empty_answer', ...(!p.answer && finish ? { reason: 'finish_reason:' + finish } : {}), engine, label: e.label, model: e.model, model_used: p.model_used, search: e.search, answer: p.answer, citations: p.citations,

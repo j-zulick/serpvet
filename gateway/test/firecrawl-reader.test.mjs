@@ -20,7 +20,7 @@ test('read: success maps evidence fields and sends bearer key server-side', asyn
   const out = await r.read('https://a.example/');
   assert.equal(out.status, 'ok'); assert.equal(out.extractor, 'firecrawl');
   assert.equal(out.title, 'T'); assert.equal(out.final_url, 'https://a.example/final'); assert.equal(out.truncated, false);
-  assert.equal(seen.u, 'https://fc.example/v1/scrape'); assert.equal(seen.o.headers.authorization, 'Bearer k');
+  assert.equal(seen.u, 'https://fc.example/v2/scrape'); assert.equal(seen.o.headers.authorization, 'Bearer k');
   assert.deepEqual(JSON.parse(seen.o.body).formats, ['markdown']);
 });
 

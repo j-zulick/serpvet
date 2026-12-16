@@ -24,8 +24,58 @@ All notable changes to this project are documented here. The format follows
 - **Keyword import refuses tables with no keyword column** (`unrecognized_file`, with the header) instead of reading
   a page report as keywords, accepts Search Console's `Top queries` column, and drops exact repeat rows
   (`duplicates_dropped`).
-- The default crawlee-server image in `deploy/compose.yaml` is 2.3.1 (the docs require 2.3 or later), and the Komodo
-  stack's PageVet image is 1.0.5.
+- The default crawlee-server image in `deploy/compose.yaml` is 2.3.1 (the docs require 2.3 or later).
+
+## [0.32.0] - 2026-12-13
+
+### Added
+
+- Optional Jev passage checking for unsure claim-support results. Jev is off by default and its daily cap defaults to zero. Research status reports the second-check outcomes. An empty uncertainty range preserves the NLI scorer's existing behavior.
+
+### Changed
+
+- The public search page's JSON download now records the response status, each engine's state and whether the answer came from the cache, plus a `capture` block that says what the page does not know: the rank is the fused display rank over the open web, and location, upstream session and organic depth are `null` (unknown). Result rows and the CSV download are unchanged. A missing or non-boolean value stays `null` rather than guessed.
+
+- Pin the page guard to PageVet 1.0.5.
+
+### Fixed
+
+- Keep a contradicted citation verdict in the ranking and denominator instead of falling back to word overlap.
+- Use Firecrawl's v2 scrape and map endpoints.
+
+## [0.32.0-rc.2] - 2026-12-11
+
+Second pre-release of 0.32.0: rc.1 plus the Firecrawl fix below.
+
+### Fixed
+
+- Firecrawl reading (`read_page` fallback) and `map_site` work again. Firecrawl removed its `/v1` endpoints (they answer `ENDPOINT_REMOVED`; seen on the self-hosted server from 2026-12-10), so every Firecrawl call failed. The gateway now calls `POST /v2/scrape` and `POST /v2/map` with the same request bodies; `/v2/map` returns `{ url }` link objects, which were already accepted.
+
+## [0.32.0-rc.1] - 2026-12-11
+
+First pre-release of 0.32.0, for live measurement: contradicted citations no longer count as support, Jev as an optional second check on claim support (off by default), its counts in `research_status`, an adjustable unsure range, and the page guard on PageVet 1.0.5.
+
+### Added
+
+- **Jev as an optional second check on claim support** (billed, off by default): when the NLI scorer is unsure, TypeSafe's
+  Jev on OpenRouter answers whether the passage supports or contradicts the claim. It has its own switch, a daily dollar
+  cap that starts at $0, and a setting for which checks use it
+  ([docs/EVIDENCE.md](docs/EVIDENCE.md#a-second-check-with-jev-optional)). Its accuracy here has not been measured.
+  `research_status.support_jev.since_start` counts what it did since the gateway started: asked, answered from a saved
+  result, changed or agreed with the NLI verdict, and each reason the NLI verdict was kept.
+- **`RESEARCH_SUPPORT_UNSURE_RANGE`** (empty by default): which NLI results count as unsure and get the second step, read
+  by the gateway from the scorer's scores. Empty keeps the scorer's own `needs_llm`.
+
+### Changed
+
+- **The page guard in the Komodo stack runs PageVet 1.0.5** (was 1.0.0; `required` and policy `high` unchanged).
+
+### Fixed
+
+- **Answer-engine citation checks drop "contradicted".** When the scorer said a claim was contradicted, the check fell
+  back to word overlap, which reads "open on Saturday mornings" against "never open on Saturday mornings" as supported.
+  The verdict is now kept, ranks below unsupported when a citation's best claim is picked, and is counted in the answer
+  and tracking summaries (`contradicted`, and in the denominator of `citation_fidelity`).
 
 ## [0.31.0] - 2026-12-03
 

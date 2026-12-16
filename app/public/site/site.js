@@ -48,7 +48,12 @@
       li.append(tags, how(r, data));
       list.append(li);
     }
-    last = { query: q, page, options: opts(params()), fetched_at: data.fetched_at || null, results: data.results };
+    last = {
+      query: q, page, options: opts(params()), fetched_at: data.fetched_at || null, results: data.results,
+      status: data.status ?? null,
+      engine_statuses: data.engines ?? null,
+      cached: typeof data.cached === 'boolean' ? data.cached : null,
+    };
     tools.hidden = !data.results.length;
     showView(q);
     const found = data.results.length, only = opts(params()).site;
@@ -114,7 +119,17 @@
   }
   function download(kind) {
     if (!last) return;
-    const body = kind === 'csv' ? csv(last) : JSON.stringify({ source: 'SerpVet public search', ...last }, null, 2) + '\n';
+    const body = kind === 'csv' ? csv(last) : JSON.stringify({
+      source: 'SerpVet public search',
+      ...last,
+      capture: {
+        scope: 'open_web',
+        rank_kind: 'fused_display',
+        location: null,
+        upstream_session: null,
+        organic_depth: null,
+      },
+    }, null, 2) + '\n';
     const name = `serpvet-${last.query.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').slice(0, 60).toLowerCase() || 'search'}-p${last.page}.${kind}`;
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([body], { type: kind === 'csv' ? 'text/csv;charset=utf-8' : 'application/json' }));

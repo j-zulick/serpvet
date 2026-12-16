@@ -56,7 +56,7 @@ jobs:
       - run: npm ci
       - run: node --test test/server.test.mjs test/grid.test.mjs test/site.test.mjs
       - name: Browser checks (axe WCAG 2.1 AA, keyboard, XSS, mobile, live re-check)
-        run: npx --yes playwright@1.65.1 install --with-deps chromium && node test/browser-checks.mjs
+        run: npx --yes playwright@"$(node -p "require('./package.json').devDependencies['playwright-core']")" install --with-deps chromium && node test/browser-checks.mjs
       - uses: actions/upload-artifact@v7
         if: always()
         with: { name: app-screenshots, path: app/shots, if-no-files-found: ignore }

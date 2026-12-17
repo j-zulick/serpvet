@@ -6,10 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-## [0.33.0-rc.1] - 2026-12-15
+## [0.33.0] - 2026-12-17
 
-First pre-release of 0.33.0, for live measurement: Brave's Search API as an optional engine (off until a key is set),
-YaCy's off-topic results dropped, keyword-import fixes and dependency updates.
+Brave's Search API as an optional engine (off until a key is set), YaCy's off-topic results dropped, keyword-import fixes
+and dependency updates. Measured first as 0.33.0-rc.1 on https://serpvet.com ([evidence](docs/release-evidence/0.33.0.md)).
 
 ### Added
 

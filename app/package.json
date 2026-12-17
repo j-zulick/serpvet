@@ -1,6 +1,6 @@
 {
   "name": "serpvet-app",
-  "version": "0.32.0",
+  "version": "0.33.0-rc.1",
   "description": "Web UI for SerpVet: live research progress, exact-quote citations and one-click live re-verification.",
   "license": "Apache-2.0",
   "type": "module",
@@ -13,6 +13,6 @@
   },
   "devDependencies": {
     "axe-core": "4.14.1",
-    "playwright-core": "1.65.2"
+    "playwright-core": "1.66.0"
   }
 }

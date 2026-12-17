@@ -44,7 +44,7 @@ services:
 
   gateway:
     <<: *hardened
-    image: ghcr.io/j-zulick/serpvet-gateway:0.32.0
+    image: ghcr.io/j-zulick/serpvet-gateway:0.33.0-rc.1
     # provider.env holds optional provider keys (one NAME=value per line); it may be absent.
     command: ["node", "--env-file-if-exists=/run/secrets/provider.env", "src/server.mjs"]
     environment:
@@ -73,6 +73,9 @@ services:
       RESEARCH_YACY_URL: ${YACY_URL:-}                     # your own YaCy index, asked by the gateway itself (Digest login); empty = off
       RESEARCH_YACY_USER: ${YACY_USER:-admin}
       RESEARCH_YACY_PASSWORD: ${YACY_PASSWORD:-}            # the Komodo secret, set in the stack Environment, never in this file
+      RESEARCH_BRAVE_API_KEY: ${BRAVE_API_KEY:-}            # Brave's Search API (paid, display-only); a Komodo secret in the stack Environment; empty = off
+      RESEARCH_BRAVE_API_MONTHLY_LIMIT: ${BRAVE_API_MONTHLY_LIMIT:-900}   # calls per UTC month, under the ~1,000 that Brave's $5 monthly credit buys
+      RESEARCH_BRAVE_API_DAILY_LIMIT: ${BRAVE_API_DAILY_LIMIT:-40}
       RESEARCH_PLANNER_URL: ${RESEARCH_PLANNER_URL:-http://llm:8080/v1}   # the local planner model (OpenAI-compatible); the default host only exists in deploy/compose.yaml
       RESEARCH_GOOGLE_LOCATION: ${RESEARCH_GOOGLE_LOCATION:-}   # default place for Google searches, e.g. "City, ST"; set in the Komodo stack Environment
       RESEARCH_BROWSER_FALLBACK_ENGINES: google              # asked when the open engines come back weak
@@ -131,7 +134,7 @@ services:
 
   camoufox-reader:
     <<: *hardened
-    image: ghcr.io/j-zulick/serpvet-camoufox-reader:0.32.0
+    image: ghcr.io/j-zulick/serpvet-camoufox-reader:0.33.0-rc.1
     read_only: false            # the browser needs a writable profile directory
     environment:
       CAMOUFOX_UULE_PLUS: ${CAMOUFOX_UULE_PLUS:-literal}   # how uule's "+" is sent: literal (honoured by Google) or encoded (%2B, ignored)
@@ -140,7 +143,7 @@ services:
 
   app:
     <<: *hardened
-    image: ghcr.io/j-zulick/serpvet-app:0.32.0
+    image: ghcr.io/j-zulick/serpvet-app:0.33.0-rc.1
     environment:
       PORT: "8792"
       GATEWAY_URL: http://gateway:8788
@@ -158,7 +161,7 @@ services:
   app-public:
     <<: *hardened
     profiles: [public]
-    image: ghcr.io/j-zulick/serpvet-app:0.32.0
+    image: ghcr.io/j-zulick/serpvet-app:0.33.0-rc.1
     environment:
       APP_MODE: public
       PORT: "8793"

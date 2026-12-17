@@ -174,7 +174,15 @@ Free versions of the refinements paid search engines offer, applied by `search` 
 
 Keyword lists for tracked sets come in through `track` with `action: "keywords"`: plain text, CSV or TSV, including
 Ahrefs and Semrush exports. Metrics the file has are kept (volume, difficulty, CPC, parent topic, traffic potential,
-intent); missing ones stay empty, and the queries to run are deduplicated.
+intent); missing ones stay empty, and the queries to run are deduplicated. A row that repeats an earlier one exactly
+(same keyword once case and spacing are evened out, same metrics) is dropped and counted in `duplicates_dropped`. A
+table with a header but no keyword column (a page report or backlinks export, say) is refused as `unrecognized_file`,
+with its header in the answer, instead of being read as a list of keywords; the keyword column can be named
+`keyword`, `query`, `top queries`, `search term` or `grounding query`.
+
+From the server, YaCy (your own index) ranks loosely, so its results are kept only when their title, snippet or link
+holds at least half of the query's content words; the number dropped is reported as `off_topic_dropped:N` on YaCy's
+engine entry. A result with too little text to judge (no snippet and a title under three words) is kept.
 
 ## Open engines, tested from the server
 
@@ -184,7 +192,7 @@ queries each:
 | Engine | Result | In SerpVet |
 |---|---|---|
 | Bing | answers (7 results a query) | on |
-| Brave | answers at low volume; "too many requests" after about 30 searches in 25 minutes | on |
+| Brave | answers at low volume; "too many requests" after about 30 searches in 25 minutes. On 3–4 December 2026 it refused the server for every query (0 of 3, `cooldown`) | on; Brave's paid Search API (`brave_api`, below) is the route that doesn't depend on the server's address |
 | Yahoo | answers (7 results a query); draws largely on Bing's index | on since 0.9.0, last in every routing list, and not counted as independent agreement with Bing |
 | DuckDuckGo, Google | CAPTCHA / access denied through SearXNG | off in SearXNG; they run through the browser route |
 | DuckDuckGo (browser route) | answers the server with a bot challenge (reason `challenge`, checked live on 0.10.1); an ordinary browser gets results | not worked around; left out of the scheduled engine check |
@@ -244,6 +252,30 @@ names `kagi`; `engines: "free"` (the default) never asks it. Without a key it is
 - **Storage:** Kagi's terms on keeping API results are unconfirmed, so only each result's URL, title and rank are
   kept; snippets, dates and Kagi's extra blocks (related questions, direct answers, news and so on) are dropped.
 - `research_status` shows `kagi: { enabled, used_today, daily_limit }`; the key never appears in any response.
+
+## Brave Search API (optional, paid)
+
+From the server's datacenter address, Brave's results page often refuses SearXNG's `brave` engine (`cooldown`).
+Brave's Search API is the route Brave offers for programs. With `RESEARCH_BRAVE_API_KEY_FILE` (preferred) or
+`RESEARCH_BRAVE_API_KEY` set, it is added as a paid engine named `brave_api` (`GET
+https://api.search.brave.com/res/v1/web/search`, key sent in the `X-Subscription-Token` header). Without a key it is
+not registered at all.
+
+- **When it runs:** only when `engines` is `"all"` or names `brave_api`. `engines: "free"` (the default) never asks
+  it, and the public site's visitors (open-only clients) can't name it.
+- **Display-only:** Brave's terms let you show API results and pass them to a model when answering, but keeping
+  them needs a plan with storage rights. So results are shown in the answer and never saved: a search that is saved
+  (`serp` capture, tracked GEO sets) leaves `brave_api` out with the reason `display_only`.
+- **Caps:** `RESEARCH_BRAVE_API_MONTHLY_LIMIT` (default 900, under the roughly 1,000 calls Brave's $5 monthly credit
+  buys) and `RESEARCH_BRAVE_API_DAILY_LIMIT` (default 40), both persisted across restarts. Over a cap the engine
+  reports `monthly_limit` or `daily_limit`. Each call is counted before it is sent.
+- **Errors:** a rejected key (401/403) reports `auth_failed` and stops further calls until the gateway restarts; 402,
+  or 429 with a usage or quota code, reports `quota_exhausted` and stops calls for the rest of the month; another 429
+  reports `rate_limited`.
+- Brave's extra blocks (news, FAQ, discussions and so on) are reported as counts per block (`blocks`), not kept.
+- `research_status` shows `brave_api: { enabled, used_today, daily_limit, used_this_month, monthly_limit,
+  display_only }`; the key never appears in any response.
+- **Komodo:** set the secret as `BRAVE_API_KEY` in the `serpvet` stack Environment; the stack passes it to the gateway.
 
 ## Sharing: per-client and per-user limits
 

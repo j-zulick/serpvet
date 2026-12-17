@@ -204,7 +204,7 @@
   }
 
   // ---- search page: links first, no AI. Everything is rendered with textContent.
-  const ENGINE_NAMES = { google: 'Google', google_direct: 'Google', bing: 'Bing', brave: 'Brave', duckduckgo: 'DuckDuckGo', duckduckgo_direct: 'DuckDuckGo', yacy: 'YaCy', wikipedia: 'Wikipedia', 'google cse': 'Google CSE', qwant: 'Qwant', startpage: 'Startpage', arxiv: 'arXiv', 'semantic scholar': 'Semantic Scholar' };
+  const ENGINE_NAMES = { google: 'Google', google_direct: 'Google', bing: 'Bing', brave: 'Brave', brave_api: 'Brave (API)', duckduckgo: 'DuckDuckGo', duckduckgo_direct: 'DuckDuckGo', yacy: 'YaCy', wikipedia: 'Wikipedia', 'google cse': 'Google CSE', qwant: 'Qwant', startpage: 'Startpage', arxiv: 'arXiv', 'semantic scholar': 'Semantic Scholar' };
   const engineName = e => ENGINE_NAMES[e] || String(e).replace(/(^|[ _])\w/g, m => m.toUpperCase()).replace(/_/g, ' ');
   let lastSearch = null;
   const searchState = () => ({ q: $('q').value.trim(), mode: $('mode').value, time: $('time').value, lang: $('lang').value, safe: $('safe').value, filetype: $('filetype').value, site: $('site').value.trim(), exclude: $('exclude').value.trim() });

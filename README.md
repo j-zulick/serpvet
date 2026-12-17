@@ -100,7 +100,7 @@ and the re-check badges. It is a recording of a real run, so it needs no network
 | `research` | A cited answer: every claim quotes a saved page. |
 | `export` | The answer as Markdown, JSON, Word, or a signed evidence package anyone can verify offline. |
 | `verify` | Is the quote still on the saved and live page, and does it support the claim? |
-| `crawl` | Crawl a site, map its pages, or read its listings (optionally rendered in a browser as desktop, mobile or tablet). |
+| `crawl` | Crawl a site, map its pages, or read its listings (optionally rendered in a browser as desktop, mobile or tablet). Runs on [crawlee-server](https://github.com/j-zulick/crawlee-server); JavaScript pages can be rendered by a self-hosted [Firecrawl](https://github.com/firecrawl/firecrawl) when one is configured. |
 | `track` | Search visibility over time for a site and its competitors; keyword-list import; page-change checks. |
 | `status` | What's working right now. |
 

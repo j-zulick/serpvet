@@ -29,7 +29,7 @@ YaCy's off-topic results dropped, keyword-import fixes and dependency updates.
 - **Keyword import refuses tables with no keyword column** (`unrecognized_file`, with the header) instead of reading
   a page report as keywords, accepts Search Console's `Top queries` column, and drops exact repeat rows
   (`duplicates_dropped`).
-- The default crawlee-server image in `deploy/compose.yaml` is 2.3.1 (the docs require 2.3 or later).
+- The default crawlee-server image in `deploy/compose.yaml` is 2.4.0, the version that is live (the docs require 2.3 or later).
 
 ### Security
 

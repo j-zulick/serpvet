@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-18
+
+The first stable release. 1.0.0-rc.1 was deployed to https://serpvet.com and met all six written criteria live
+([evidence](docs/release-evidence/1.0.0.md)): health and version, the public and signed-in sites, the deployed stack
+images, on-topic public search results, anonymous image downloads, and a clean release check. The features are those
+of 0.33.0.
+
+### Changed
+
+- **The page guard in the Komodo stack runs PageVet 1.1.2** (was 1.0.5; `required` and policy `high` unchanged).
+  PageVet 1.1.x made no pattern or `/guard` changes, so guard decisions are the same.
+
 ## [1.0.0-rc.1] - 2026-12-18
 
 Release candidate for 1.0.0, deployed and measured live against the written criteria in

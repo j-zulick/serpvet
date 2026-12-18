@@ -68,11 +68,12 @@ test('search omits off-topic counts for invalid reasons or engine names', async 
     yacy: { state: 'zero_results', reason: 'off_topic_dropped:5; drop table' },
     searxng: { state: 'failed', reason: 'auth_failed' },
     other: { state: 'results', reason: 'off_topic_dropped:12345' },
+    prefixed: { state: 'results', reason: 'x off_topic_dropped:3' },
     'bad name': { state: 'results', reason: 'off_topic_dropped:2' },
   };
   const { search } = await serve(t, { gateway: fakeGateway({ ...GATEWAY_ANSWER, engines }) });
   const body = await (await search('running shoes')).json();
-  assert.deepEqual(body.engines, { yacy: 'zero_results', searxng: 'failed', other: 'results' });
+  assert.deepEqual(body.engines, { yacy: 'zero_results', searxng: 'failed', other: 'results', prefixed: 'results' });
   assert.ok(!Object.hasOwn(body, 'off_topic_dropped'));
   for (const { reason } of Object.values(engines)) assert.ok(!JSON.stringify(body).includes(reason));
   assert.ok(!Object.hasOwn(siteView(GATEWAY_ANSWER), 'off_topic_dropped'));

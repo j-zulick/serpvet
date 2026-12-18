@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The public site's `/api/search` now returns `off_topic_dropped: { "<engine>": <count> }` when YaCy filters out off-topic results and omits it otherwise. `engines` is unchanged.
+
 ## [1.0.0] - 2026-12-18
 
 The first stable release. 1.0.0-rc.1 was deployed to https://serpvet.com and met all six written criteria live

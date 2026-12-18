@@ -65,7 +65,7 @@ const httpUrl = u => { try { const x = new URL(u); return ['http:', 'https:'].in
 const text = (v, n) => typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, n) : null;
 
 // The gateway's answer, cut down to what a visitor sees: each result with its engines (and rank on each) and the
-// device it was captured as, plus which engines answered. Nothing else from the gateway reaches the browser.
+// device it was captured as, plus engine states and off-topic counts. Keep raw gateway reasons private.
 export function siteView(r) {
   if (!r || typeof r !== 'object') return { status: 'gateway_bad_response', error: true };
   if (r.error || !Array.isArray(r.results)) return { status: typeof r.status === 'string' ? r.status : 'search_failed', error: true };
@@ -80,12 +80,18 @@ export function siteView(r) {
       independent: Number.isInteger(x.independent_sources) && x.independent_sources > 0 ? Math.min(x.independent_sources, Object.keys(ranks).length || 1) : null });
   }
   const engines = {};
+  const offTopicDropped = [];
   for (const [name, e] of Object.entries(r.engines && typeof r.engines === 'object' ? r.engines : {})) {
-    if (/^[a-z0-9_.-]{1,40}$/i.test(name)) engines[name] = ['results', 'zero_results', 'failed'].includes(e?.state) ? e.state : 'failed';
+    if (!/^[a-z0-9_.-]{1,40}$/i.test(name)) continue;
+    engines[name] = ['results', 'zero_results', 'failed'].includes(e?.state) ? e.state : 'failed';
+    const match = typeof e?.reason === 'string' && /^off_topic_dropped:(\d{1,4})$/.exec(e.reason);
+    if (match) offTopicDropped.push([name, Number(match[1])]);
   }
   for (const name of Object.keys(r.left_out && typeof r.left_out === 'object' ? r.left_out : {})) if (/^[a-z0-9_.-]{1,40}$/i.test(name) && !engines[name]) engines[name] = 'not_asked';
   const status = results.length ? (r.status === 'partial' ? 'partial' : 'ok') : (r.status === 'failed' || r.status === 'no_engines' ? 'failed' : 'no_results');
-  return { status, query: text(r.query, 300), page: Number.isInteger(r.page) ? r.page : 1, results, engines, fetched_at: typeof r.fetched_at === 'string' ? r.fetched_at.slice(0, 40) : null };
+  return { status, query: text(r.query, 300), page: Number.isInteger(r.page) ? r.page : 1, results, engines,
+    ...(offTopicDropped.length ? { off_topic_dropped: Object.fromEntries(offTopicDropped) } : {}),
+    fetched_at: typeof r.fetched_at === 'string' ? r.fetched_at.slice(0, 40) : null };
 }
 
 // Crawlers may index the pages, never the API. Browsers can add the site as a search engine (OpenSearch).

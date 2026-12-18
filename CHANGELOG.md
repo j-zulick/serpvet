@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.1] - 2026-12-18
+
+Release candidate for 1.0.0, deployed and measured live against the written criteria in
+[docs/release-evidence/1.0.0.md](docs/release-evidence/1.0.0.md) before 1.0.0 ships.
+
+### Changed
+
+- **The page guard in the Komodo stack runs PageVet 1.1.2** (was 1.0.5; `required` and policy `high` unchanged).
+  PageVet 1.1.x made no pattern or `/guard` changes, so guard decisions are the same.
+
 ## [0.33.0] - 2026-12-17
 
 Brave's Search API as an optional engine (off until a key is set), YaCy's off-topic results dropped, keyword-import fixes

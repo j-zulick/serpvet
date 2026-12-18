@@ -54,6 +54,30 @@ test('search: the gateway is asked for the open engines and YaCy only, desktop, 
   assert.ok(!JSON.stringify(body).includes('url_key') && !JSON.stringify(body).includes('route'), 'only the visitor view leaves the app');
 });
 
+test('search exposes the YaCy off-topic count separately from its state', async t => {
+  const yacy = { status: 'no_results', state: 'zero_results', results: 0, reason: 'off_topic_dropped:5' };
+  const { search } = await serve(t, { gateway: fakeGateway({ status: 'no_results', results: [], engines: { yacy } }) });
+  const body = await (await search('running shoes')).json();
+  assert.deepEqual(body.off_topic_dropped, { yacy: 5 });
+  assert.equal(body.engines.yacy, 'zero_results');
+  assert.ok(!JSON.stringify(body).includes(yacy.reason));
+});
+
+test('search omits off-topic counts for invalid reasons or engine names', async t => {
+  const engines = {
+    yacy: { state: 'zero_results', reason: 'off_topic_dropped:5; drop table' },
+    searxng: { state: 'failed', reason: 'auth_failed' },
+    other: { state: 'results', reason: 'off_topic_dropped:12345' },
+    'bad name': { state: 'results', reason: 'off_topic_dropped:2' },
+  };
+  const { search } = await serve(t, { gateway: fakeGateway({ ...GATEWAY_ANSWER, engines }) });
+  const body = await (await search('running shoes')).json();
+  assert.deepEqual(body.engines, { yacy: 'zero_results', searxng: 'failed', other: 'results' });
+  assert.ok(!Object.hasOwn(body, 'off_topic_dropped'));
+  for (const { reason } of Object.values(engines)) assert.ok(!JSON.stringify(body).includes(reason));
+  assert.ok(!Object.hasOwn(siteView(GATEWAY_ANSWER), 'off_topic_dropped'));
+});
+
 test('nothing else is reachable: jobs, audits, grounded answers, page reads, plans and the grid never reach the gateway', async t => {
   const { base, gateway } = await serve(t);
   const h = { 'content-type': 'application/json', 'x-requested-with': 'serpvet' };

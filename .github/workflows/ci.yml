@@ -112,8 +112,20 @@ jobs:
         with:
           context: "${{ matrix.image }}"
           push: false
+          load: ${{ matrix.image == 'services/camoufox-reader' }}
+          tags: ci-${{ strategy.job-index }}
           secrets: |
             github_token=${{ secrets.GITHUB_TOKEN }}
+      # The reader's browser and Playwright must work together at run time, which a build alone doesn't show:
+      # start the image, render one public page and require its text.
+      - name: Camoufox reader renders a page
+        if: ${{ matrix.image == 'services/camoufox-reader' }}
+        run: |
+          docker run -d --name reader -p 8790:8790 "ci-${{ strategy.job-index }}"
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8790/healthz && break; sleep 2; done
+          out=$(curl -s -m 120 -X POST http://127.0.0.1:8790/read -H 'Content-Type: application/json' -d '{"url":"https://example.com/","timeout_ms":30000}')
+          echo "$out" | head -c 600; echo
+          echo "$out" | grep -q 'Example Domain' || { docker logs reader | tail -40; exit 1; }
 
   # Same matrix as release.yml, without pushing: proves every release image (incl. arm64) builds before a tag.
   # Runs on main only, since the arm64 builds are slow under emulation.

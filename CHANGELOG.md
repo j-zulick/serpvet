@@ -17,9 +17,10 @@ Release candidate for 1.0.1, deployed and measured live against the written crit
 
 ### Fixed
 
-- **A page-guard timeout is reported as `guard_timeout` instead of ending the process.** The guard used
-  `AbortSignal.timeout()`, whose timer doesn't keep Node running; with nothing else pending, the process exited while
-  waiting. This cancelled 14 tests in `gateway/test/pagevet-guard.test.mjs`, which now all run and pass.
+- **The page guard's time limit is reliable.** It used `AbortSignal.timeout()`, whose timer doesn't keep Node running,
+  so a process with nothing else pending could exit while waiting (on Node 22 this cancelled 14 tests in
+  `gateway/test/pagevet-guard.test.mjs`). The limit now also covers reading the response body, so a guard that sends
+  headers and then stalls answers `guard_timeout` instead of waiting. Two new tests cover both cases and fail on 1.0.0.
 - **Release notes wait for the images.** In `release.yml` the job that creates the GitHub Release now needs the image
   job, so a release never points at images that are still building.
 

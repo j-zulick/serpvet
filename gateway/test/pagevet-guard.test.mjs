@@ -359,3 +359,25 @@ test('platform: analyze_page answers carry a guard summary; blocked pages list f
   assert.equal(ra.status, 'guard_unavailable'); assert.equal(ra.error, true);
   q.close();
 });
+
+test('client: the time limit also covers the response body; a stalled body is guard_timeout, not a hang', async () => {
+  const { createServer } = await import('node:http');
+  const server = createServer((req, res) => { req.resume(); res.writeHead(200, { 'content-type': 'application/json' }); res.write('{"allowed":'); });
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  try {
+    const g = createPageGuard(guardPolicy({ RESEARCH_PAGEVET_URL: `http://127.0.0.1:${server.address().port}`, RESEARCH_PAGEVET_TIMEOUT_MS: '500' }));
+    const t0 = Date.now();
+    assert.deepEqual(await g.guardPage({ url: 'https://a.example.com/', html: 'x' }), { ok: false, reason: 'guard_timeout' });
+    assert.ok(Date.now() - t0 < 3000);
+  } finally { server.closeAllConnections(); await new Promise(r => server.close(r)); }
+});
+
+test('client: a timeout is reported even when nothing else keeps the process running', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const mod = new URL('../src/read/pagevet-guard.mjs', import.meta.url).href;
+  const script = `const { createPageGuard, guardPolicy } = await import(${JSON.stringify(mod)});
+const g = createPageGuard(guardPolicy({ RESEARCH_PAGEVET_URL: 'http://127.0.0.1:8790', RESEARCH_PAGEVET_TIMEOUT_MS: '500' }), { fetchImpl: (u, i) => new Promise((_, rej) => i.signal.addEventListener('abort', () => rej(i.signal.reason))) });
+console.log(JSON.stringify(await g.guardPage({ url: 'https://a.example.com/', html: 'x' })));`;
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8', timeout: 10000 });
+  assert.equal(r.stdout.trim(), JSON.stringify({ ok: false, reason: 'guard_timeout' }), r.stderr);
+});

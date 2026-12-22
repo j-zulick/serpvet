@@ -20,6 +20,8 @@ All notable changes to this project are documented here. The format follows
   `serp`, and `search` when it names engines, a device or a lens; the default `search` route is unchanged.
 - **The public site no longer keeps an empty page for ten minutes when an engine failed**, and says when results were
   found but didn't match the search.
+- **Saved searches no longer record an empty page when an engine failed**, so a later compare doesn't read the failure as
+  every page having disappeared.
 
 ### Security
 

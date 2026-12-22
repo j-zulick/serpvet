@@ -1,7 +1,11 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
 import { dropMisreadEngines } from '../src/search/misread.mjs';
 import { createProviders } from '../src/search/providers.mjs';
+import { z } from 'zod';
 import { lensQuery } from '../src/search/refine.mjs';
+import { SearchRegistry } from '../src/search/registry.mjs';
+import { SerpStore } from '../src/search/store.mjs';
+import { createSimpleTools, simpleSchemas } from '../src/simple-tools.mjs';
 
 // Synthetic rows: an engine that answered only the word "best" of the query.
 const Q = 'best hiking boots for narrow feet';
@@ -62,4 +66,20 @@ test('long queries need two words, not half; accents, split model numbers and ro
   assert.equal(dropMisreadEngines(three('GeForce RTX 5090 or Radeon RX 9900'), 'rtx5090 vs rx9900').dropped, 0);
   assert.equal(dropMisreadEngines(three('PEP', null), 'python free threading status').dropped, 0);
   assert.equal(dropMisreadEngines([...misread('bing'), row(['bing'], 'Best TV programmes', 'https://tv.example/')], 'best budget mechanical keyboard for programming').items.length, 0, 'one shared word is not enough');
+});
+
+test('serp history: an empty capture is saved when every engine answered, not when one failed', async () => {
+  const S = simpleSchemas(z);
+  const saved = async results => {
+    const store = new SerpStore({ file: ':memory:' });
+    const empty = { name: 'other', kind: 'free', run: async () => ({ status: 'no_results', items: [] }) };
+    const searchService = { engines: [], search: async () => ({ status: 'ok', results }) };
+    const registry = new SearchRegistry({ providers: [...createProviders({ searchService }), empty] });
+    const tools = createSimpleTools({ call: async () => ({}), registry, store: () => store });
+    const r = await tools.handle('c1', 'serp', S.serp.parse({ action: 'capture', query: Q, engines: ['searxng', 'other'] }), undefined);
+    return [store.status().searches, r.status];
+  };
+  assert.equal((await saved([]))[0], 1, 'both engines found nothing');
+  assert.equal((await saved(misread('bing')))[0], 0, 'one engine misread the query');
+  assert.equal((await saved([good('bing')]))[0], 1);
 });

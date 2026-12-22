@@ -58,12 +58,12 @@
     showView(q);
     const found = data.results.length, only = opts(params()).site;
     const where = only ? ` on ${only}` : '';
-    say(found ? (data.cached ? `Results for “${q}”${where} (saved a few minutes ago)` : `Results for “${q}”${where}`) : data.off_topic_dropped ? `No matching results for “${q}”${where}. What the engines found didn’t match your search. Try again in a moment, or change a word.` : `No results for “${q}”${where}.`);
+    say(found ? (data.cached ? `Results for “${q}”${where} (saved a few minutes ago)` : `Results for “${q}”${where}`) : data.off_topic_dropped ? `No matching results for “${q}”${where}. What the engines found didn’t match your search. Try again in a few minutes, or change a word.` : `No results for “${q}”${where}.`);
     siteNote.hidden = !only;
     if (only) { const all = $('allsites'); all.href = '?' + query(q, { ...opts(params()), site: '' }).toString(); }
     const states = Object.entries(data.engines || {});
     engines.hidden = !states.length;
-    engines.textContent = states.length ? 'Engines: ' + states.map(([n, s]) => `${engineName(n)} ${({ results: 'answered', zero_results: 'found nothing', failed: 'did not answer', not_asked: 'not available' })[s] || s}`).join(' · ') : '';
+    engines.textContent = states.length ? 'Engines: ' + states.map(([n, s]) => `${engineName(n)} ${s === 'failed' && data.off_topic_dropped?.[n] ? 'answered a different question' : ({ results: 'answered', zero_results: 'found nothing', failed: 'did not answer', not_asked: 'not available' })[s] || s}`).join(' · ') : '';
     pager.hidden = !found && page === 1;
     $('prev').hidden = page <= 1; pageLink($('prev'), q, page - 1);
     $('next').hidden = found < 10 || page >= 10; pageLink($('next'), q, page + 1);

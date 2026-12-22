@@ -198,10 +198,15 @@ export function createSimpleTools({ call, registry = null, store = () => null, a
       engines: r.others?.engines || [], summary: r.summary, left_out: r.google?.left_out || {}, results };
   }
 
-  function answer(rep) {
-    const r = rep.report || {};
+  // Failed and cancelled jobs save a report too, so the answer carries the report's own outcome. A report that could not
+  // be fetched, or that has no findings list, is an error. 'ok' with no findings must only ever mean "nothing was found".
+  function answer(rep, jobId) {
+    if (rep?.error) return { ...rep, job_id: jobId };
+    const r = rep?.report;
+    if (!r || !Array.isArray(r.findings)) return { status: 'invalid_report', error: true, job_id: jobId, next: 'call research again with this job_id' };
     const sources = Object.fromEntries((r.sources || []).map(s => [s.source_id, { title: s.title || null, url: s.url, captured_at: s.captured_at }]));
-    return { status: 'ok', job_id: r.job_id, question: r.objective, summary: r.summary || null,
+    const ended = ['failed', 'cancelled'].includes(r.status) ? { status: r.status, stop_reason: r.stop_reason ?? null } : { status: 'ok' };
+    return { ...ended, job_id: r.job_id, question: r.objective, summary: r.summary || null,
       findings: (r.findings || []).map(f => ({ claim: f.claim, citations: (f.citations || []).map(c => ({ source_id: c.source_id, url: c.url, quote: c.quote, support: c.semantic_support?.label || null })) })),
       sources, gaps: r.gaps || [], contradictions: r.contradictions || [], limitations: r.limitations || [], report_sha256: rep.report_sha256,
       next: 'verify any citation with verify(job_id, source_id, quote); export with research_export if granted.' };
@@ -217,7 +222,7 @@ export function createSimpleTools({ call, registry = null, store = () => null, a
     for (;;) {
       const p = await call(id, 'research_progress', { job_id: jobId, after_seq: 1e9 }, signal);
       if (p.error) return p;
-      if (p.report_ready) return answer(await call(id, 'research_report', { job_id: jobId }, signal));
+      if (p.report_ready) return answer(await call(id, 'research_report', { job_id: jobId }, signal), jobId);
       if (['failed', 'cancelled'].includes(p.state)) return { status: p.state, job_id: jobId, stop_reason: p.stop_reason, warnings: p.warnings };
       if (now() >= deadline || signal?.aborted) return { status: 'running', job_id: jobId, state: p.state, elapsed_seconds: p.elapsed_seconds, usage: p.usage, next: 'call research with this job_id to collect the answer' };
       await sleep(Math.min(2000, Math.max(200, deadline - now())));

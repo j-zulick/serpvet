@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.1.1-rc.1] - 2026-12-22
+
+First release candidate for 1.1.1. It is measured against written criteria and a baseline from 1.1.0 in
+[docs/release-evidence/1.1.1.md](docs/release-evidence/1.1.1.md).
+
 ### Changed
 
 - **An ops job that ends with a failure now fails its run.** Most jobs in `bench/ops_jobs.py` could report a failure, or

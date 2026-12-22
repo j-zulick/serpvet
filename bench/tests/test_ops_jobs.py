@@ -135,6 +135,34 @@ class OpsJobsTest(unittest.TestCase):
         self.assertEqual((sent[0]["devices"], sent[0]["sessions"], sent[0]["html_gz_b64"]), (["mobile"], ["signed_out"], "H4sIAAAA"))
         self.assertNotIn("account", sent[0])
 
+    def test_a_failure_found_by_a_job_fails_the_run(self):
+        """A schedule sees only the exit code."""
+        P = ops_jobs.problems
+        for name, bad, good in [
+                ("compare", {"returncode": 2}, {"returncode": 0}), ("lfpush", {"returncode": 1}, {"returncode": 0}),
+                ("run1", {"run": 0, "scorer": 1}, {"run": 0, "scorer": 0}),
+                ("import", [{"query": "a", "status": "ok"}, {"query": "b", "status": "invalid_page"}], [{"query": "a", "status": "ok"}]),
+                ("compare3", [{"query": "a", "status": "failed"}], [{"query": "a", "status": "partial"}]),
+                ("planner", {"status": "unreachable"}, {"status": "ok"}), ("yacy", {"status": "login_failed"}, {"status": "ok"}),
+                ("guard", {"job_status": "failed"}, {"job_status": "ok"})]:
+            self.assertEqual(len(P(name, bad)), 1, name)
+            self.assertEqual(P(name, good), [], name)
+        for sent, n in [("sent_204", 0), ("sent_500", 1), ("not_configured", 1), ("failed: timed out", 1)]:
+            self.assertEqual(len(P("engines", {"failing": 1, "alert": sent})), n, sent)
+        self.assertEqual(P("engines", {"failing": 0, "alert": "nothing_to_send"}), [])
+        self.assertEqual(P("check", {"status": None}), [])
+
+    def test_exit_code_and_alert_of_a_failed_run(self):
+        hook = "http://127.0.0.1:%d/hook" % self.srv.server_port
+        p = self.run_job(JOB="planner", PLANNER_URL="http://127.0.0.1:1/v1", ALERT_WEBHOOK=hook)
+        self.assertEqual(p.returncode, 1, p.stdout)
+        self.assertEqual([(h["job"], h["status"], h["failing"]) for h in Fake.hooks], [("planner", "failing", ["unreachable"])])
+        self.assertIn('"problems": ["unreachable"]', p.stdout)
+        p = self.run_job(JOB="yacy", YACY_URL="http://127.0.0.1:1", YACY_PASSWORD="", ALERT_WEBHOOK="")
+        self.assertEqual(p.returncode, 1, p.stdout)
+        p = self.run_job(JOB="compare3", QUERIES="q one")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+
     def test_page_blocks_reads_the_google_engine_entry_not_the_registry_left_out(self):
         self.assertEqual(ops_jobs.page_blocks({"left_out": {"bing": "engine_unavailable"},
                                                "engines": {"google": {"blocks": {"ai_overview": 1, "ad": 0}}}}), {"ai_overview": 1})

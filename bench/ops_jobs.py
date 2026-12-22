@@ -879,6 +879,26 @@ JOBS = {"answers": job_answers, "check": job_check, "auto": job_auto, "report": 
         "guard": job_guard, "grounded": job_grounded, "aicited": job_aicited, "gsc": job_gsc}
 
 
+def problems(name, result):
+    """What went wrong in a job that ran to the end without raising, as short phrases; an empty list when nothing did. A
+    schedule sees only the exit code, so each of these fails the run."""
+    if name in ("compare", "study", "lfpush"):
+        return ["exit code %s" % result["returncode"]] if result.get("returncode") else []
+    if name == "run1":
+        return ["%s exit code %s" % (k, result[k]) for k in ("run", "scorer") if result.get(k)]
+    if name == "import":
+        return ["%s: %s" % (r.get("query"), r.get("status")) for r in result if r.get("status") not in ("ok", "partial", "no_results")]
+    if name == "compare3":
+        return ["%s: %s" % (r.get("query"), r.get("status")) for r in result if r.get("status") not in ("ok", "partial")]
+    if name in ("planner", "yacy"):
+        return [str(result.get("status"))] if result.get("status") != "ok" else []
+    if name == "guard":
+        return ["research job: %s" % result.get("job_status")] if result.get("job_status") in (None, "failed", "error", "cancelled") else []
+    if name == "engines":   # a delivered alert is this job's signal: an engine can be refused for weeks
+        return ["%d failing, alert %s" % (result["failing"], result["alert"])] if result.get("failing") and not str(result.get("alert")).startswith("sent_2") else []
+    return []
+
+
 def main():
     name = env("JOB", "check")
     if name not in JOBS:
@@ -906,8 +926,13 @@ def main():
                                  "failing": parts})
         print(json.dumps(result, indent=1, default=str)[:20000], flush=True)
         return 1
+    found = problems(name, result)
     print(json.dumps(result, indent=1, default=str)[:20000], flush=True)
-    return 0
+    if not found:
+        return 0
+    sent = "already_tried" if name == "engines" else alert({"job": name, "status": "failing", "summary": "SerpVet %s job: %s" % (name, "; ".join(found)[:200]), "failing": found[:20]})
+    print(json.dumps({"status": "failed", "job": name, "problems": found[:20], "alert": sent}), flush=True)
+    return 1
 
 
 if __name__ == "__main__":

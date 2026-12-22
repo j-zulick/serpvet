@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **An ops job that ends with a failure now fails its run.** `compare`, `study`, `run1`, `lfpush`, `import`, `compare3`,
+  `planner`, `yacy` and `guard` could report a failure and still exit 0, so a schedule showed them as fine. They now
+  alert and exit 1. `engines` exits 1 only when its alert was not delivered.
+
 ## [1.1.0-rc.2] - 2026-12-22
 
 Second release candidate for 1.1.0. It adds the changes below to 1.1.0-rc.1 and is measured against the same written

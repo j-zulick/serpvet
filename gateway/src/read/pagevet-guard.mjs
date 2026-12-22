@@ -114,10 +114,15 @@ export function createPageGuard(policy, { fetchImpl = fetch } = {}) {
   async function guardPage({ url, html }, signal) {
     const req = guardRequestSchema.safeParse({ url, html, policy: policy.policy });
     if (!req.success) return { ok: false, reason: 'guard_request_invalid' };
-    const s = AbortSignal.any([AbortSignal.timeout(policy.timeoutMs), ...(signal ? [signal] : [])]);
+    // A referenced timer, not AbortSignal.timeout(): that one is unref'd, so a process with nothing else pending
+    // (a CLI run, a test) exits mid-await instead of reporting guard_timeout.
+    const timeout = new AbortController();
+    const timer = setTimeout(() => timeout.abort(new DOMException('guard timed out', 'TimeoutError')), policy.timeoutMs);
+    const s = AbortSignal.any([timeout.signal, ...(signal ? [signal] : [])]);
     let res;
     try { res = await fetchImpl(policy.endpoint + '/guard', { method: 'POST', redirect: 'error', signal: s, headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify(req.data) }); }
     catch (e) { return { ok: false, reason: e?.name === 'TimeoutError' ? 'guard_timeout' : e?.name === 'AbortError' ? 'guard_aborted' : 'guard_unreachable' }; }
+    finally { clearTimeout(timer); }
     if (!res?.ok) return { ok: false, reason: 'guard_http_' + (Number.isInteger(res?.status) ? res.status : 'error') };
     let body;
     try { body = await res.text(); } catch { return { ok: false, reason: 'guard_unreachable' }; }

@@ -233,9 +233,9 @@ def job_lfpush(j):
 
 def job_import(j):
     rows = []
-    for part in split_items(env("IMPORT_PAGES")):
+    for n, part in enumerate(split_items(env("IMPORT_PAGES")), 1):
         if "|||" not in part:
-            rows.append({"query": part[:80], "status": "invalid_item", "reason": "expected <query>|||<gzip+base64 page>"})
+            rows.append({"query": "item %d" % n, "status": "invalid_item", "reason": "expected <query>|||<gzip+base64 page>"})
             continue
         q, b = part.split("|||", 1)
         args = {"action": "import", "query": q.strip(), "devices": [env("IMP_DEVICE", "desktop")], "sessions": [env("IMP_SESSION", "signed_out")],

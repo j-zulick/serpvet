@@ -183,7 +183,8 @@ class OpsJobsTest(unittest.TestCase):
             ops_jobs.ENV.clear(); ops_jobs.ENV.update(old)
         p = self.run_job(JOB="import", IMPORT_PAGES="q one|||H4sIAAAA;;;no separator here", ALERT_WEBHOOK="")
         self.assertEqual(p.returncode, 1, p.stdout)
-        self.assertIn("no separator here: invalid_item", p.stdout)
+        self.assertIn("item 2: invalid_item", p.stdout)
+        self.assertNotIn("no separator here", p.stdout, "the item can be page data")
 
     def test_run_gateway_counts_only_reports_from_jobs_that_did_not_fail(self):
         import argparse

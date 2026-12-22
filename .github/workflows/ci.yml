@@ -129,7 +129,8 @@ jobs:
           echo "$out" | head -c 600; echo
           echo "$out" | grep -q 'Example Domain' || { docker logs reader | tail -40; exit 1; }
           docker rm -f reader
-      # The address policy through the real browser: pages try to reach a private server in every way a page can.
+      # The address policy through the real browser: pages try to reach a private server by redirect,
+      # frame, fetch, beacon, event stream, WebSocket and every kind of worker.
       - name: Camoufox reader keeps pages off private addresses
         if: ${{ matrix.image == 'services/camoufox-reader' }}
         run: docker run --rm --shm-size 512m -v "$PWD/services/camoufox-reader/test_browser_policy.py:/test/test_browser_policy.py:ro" "ci-${{ strategy.job-index }}" python /test/test_browser_policy.py server.py

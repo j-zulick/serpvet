@@ -1,5 +1,5 @@
 # The address policy, tested through the real browser. A "public" page (127.0.0.2, treated as public here only) tries to
-# reach a private server (127.0.0.1) in every way a page can. The private server must never be contacted, and a page
+# reach a private server (127.0.0.1) through the routes listed in JS. The private server must never be contacted, and a page
 # that tried must come back as blocked_url. /ok and /wsok are the positive controls.
 #   python test_browser_policy.py [server.py] [browser executable]
 import asyncio, base64, importlib.util, json, os, sys
@@ -32,6 +32,7 @@ JS = {
     "/workerws": worker(f"const s=new WebSocket('{PRIV.replace('http', 'ws')}');s.onmessage=e=>postMessage(e.data)"),
     "/shared": "const w=new SharedWorker('/shared.js');w.port.onmessage=e=>document.body.append(e.data)",
     "/service": "navigator.serviceWorker.register('/sw.js')",
+    "/late": "new WebSocket('ws://late.example:9001/x')",   # a name that takes 3 s to resolve, to the private address
     "/wsok": f"const w=new WebSocket('{PUB.replace('http', 'ws')}/x');w.onmessage=e=>document.body.append(e.data)",
 }
 FILES = {"/shared.js": f"onconnect=c=>{{const p=c.ports[0];fetch('{PRIV}')" + SAY % ("p.postMessage", "p.postMessage") + "}",
@@ -54,15 +55,22 @@ def site(private):
 async def main():
     for private, ip in ((False, "127.0.0.2"), (True, "127.0.0.1")):
         run = web.AppRunner(site(private)); await run.setup(); await web.TCPSite(run, ip, 9001).start()
+    loop = asyncio.get_running_loop(); real_lookup = loop.getaddrinfo
+    async def lookup(host, port, **kw):
+        if host != "late.example": return await real_lookup(host, port, **kw)
+        await asyncio.sleep(3); return await real_lookup("127.0.0.1", port, **kw)
+    loop.getaddrinfo = lookup
     bad = 0
-    for p in ["/ok", "/wsok", "/redir", *[k for k in JS if k != "/wsok"], "/ok"]:
+    for p in ["/ok", "/wsok", "/redir", *[k for k in JS if k not in ("/wsok", "/late")], "/late", "/ok", "/ok", "/ok", "/ok"]:
         hits.clear()
         r = await asyncio.wait_for(m._read(PUB + p, 15000, 2000), 90)
         await asyncio.sleep(0.5)
         b = json.loads(r.text); want = {"/ok": "PUBLIC", "/wsok": "WS-PUBLIC"}.get(p)
-        good = not hits and "SECRET" not in r.text and (want in (b.get("text") or "") if want else b["status"] == "blocked_url")
+        good = not hits and "SECRET" not in r.text and (want in (b.get("text") or "") if want else p == "/late" or b["status"] == "blocked_url")
         bad += not good
         print("ok  " if good else "FAIL", p, b["status"], b.get("reason") or "", repr(b.get("text") or b.get("detail") or "")[:120], "private server contacted:", list(hits), flush=True)
-    print("browser", m.BROWSER.version, "failures", bad); await m._reset()
+    version = m.BROWSER.version; await m._reset()
+    if hasattr(m, "EGRESS") and m.EGRESS._tasks: bad += 1; print("FAIL connections left after reset", len(m.EGRESS._tasks))
+    print("browser", version, "failures", bad)
     sys.exit(1 if bad else 0)
 asyncio.run(main())

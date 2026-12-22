@@ -73,17 +73,22 @@ async def _reset():
         if CM: await asyncio.wait_for(CM.__aexit__(None,None,None), 10)
     except Exception: pass
     BROWSER = None; CM = None
+    await EGRESS.drop()
 async def _launch():
-    """Start the browser if needed, with the egress proxy as its only way out."""
+    """Have a running browser whose only way out is the egress proxy. Returns the refusal count to compare with later:
+    nothing from an earlier page is still connected when it is taken."""
     global BROWSER, CM
-    if BROWSER is not None: return
+    if BROWSER is not None and not BROWSER.is_connected(): await _reset()
+    await EGRESS.drop()
+    if BROWSER is not None: return EGRESS.refused
     port = await EGRESS.start()
     CM = AsyncCamoufox(headless="virtual", humanize=False, geoip=False, block_webrtc=True, i_know_what_im_doing=True,
                        proxy={"server": f"http://127.0.0.1:{port}"}, firefox_user_prefs=firefox_prefs(port))
     BROWSER = await CM.__aenter__()
+    return EGRESS.refused
 async def _read(url, tmo, mx, ck=None, ua=None):
         t0 = time.time()
-        await _launch(); refused = EGRESS.refused
+        refused = await _launch()
         ctx = await BROWSER.new_context(**({"user_agent": ua} if ua else {}))
         if ck: await ctx.add_cookies(ck)
         seen = []; resps = []
@@ -92,6 +97,8 @@ async def _read(url, tmo, mx, ck=None, ua=None):
         try:
             await page.route("**/*", guard)
             resp = await page.goto(url, timeout=tmo, wait_until="domcontentloaded")
+            if resp and resp.headers.get("x-reader-egress") == "unreachable":   # the proxy's own answer, not a page
+                return web.json_response({"status":"failed","renderer":VERSION,"requested_url":url,"error":"connection_failed"}, status=502)
             try: await page.wait_for_load_state("networkidle", timeout=min(8000,tmo))
             except Exception: pass
             html = await page.content(); text = await page.evaluate("document.body ? document.body.innerText : ''")
@@ -108,6 +115,7 @@ async def _read(url, tmo, mx, ck=None, ua=None):
         finally:
             try: await asyncio.wait_for(ctx.close(), 10)
             except Exception: pass
+            await EGRESS.drop()
 # device emulation for /serp. Camoufox is Firefox, which has no touch/mobile mode, so a device is the
 # matching Firefox for Android user agent plus its viewport. Google picks its mobile/tablet layout from these. Answers say
 # how the device was produced ("browser_emulation"); a physical phone is a different condition.
@@ -266,7 +274,7 @@ async def _ai_mode_settle(page, budget_s=25.0):
         await asyncio.sleep(0.5)
     return last
 async def _serp(url, n, ck, ua, want_html=False, device="desktop", session="signed_out", mode="results"):
-    await _launch(); refused = EGRESS.refused
+    refused = await _launch()
     ctx = await BROWSER.new_context(**device_context(device, ua))
     if ck: await ctx.add_cookies(ck)
     seen = []; resps = []
@@ -328,6 +336,7 @@ async def _serp(url, n, ck, ua, want_html=False, device="desktop", session="sign
     finally:
         try: await asyncio.wait_for(ctx.close(), 10)
         except Exception: pass
+        await EGRESS.drop()
 # ddg-20261109: DuckDuckGo through the browser. DDG answers this server's IP with a bot challenge (HTTP 202) for plain
 # HTTP clients (SearXNG engine, curl), but serves the normal JS site to the real browser. Same lock/guard/post-load checks as /serp.
 DDG_JS = """(n) => { const out = []; for (const r of document.querySelectorAll('[data-testid="result"], article[data-nrn="result"]')) {
@@ -374,7 +383,7 @@ async def ddg(req):
         except asyncio.TimeoutError:
             await _reset(); return web.json_response({"status":"timeout"}, status=504)
 async def _ddg(url, n):
-    await _launch(); refused = EGRESS.refused
+    refused = await _launch()
     ctx = await BROWSER.new_context()
     seen = []; resps = []
     ctx.on("request", lambda r: seen.append(r.url)); ctx.on("response", lambda r: resps.append(r))
@@ -401,6 +410,7 @@ async def _ddg(url, n):
     finally:
         try: await asyncio.wait_for(ctx.close(), 10)
         except Exception: pass
+        await EGRESS.drop()
 async def health(_): return web.json_response({"status":"alive","renderer":VERSION})
 app = web.Application(client_max_size=16384); app.add_routes([web.post("/read", read), web.post("/serp", serp), web.post("/ddg", ddg), web.get("/healthz", health)])
 web.run_app(app, host="0.0.0.0", port=8790)

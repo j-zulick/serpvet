@@ -54,6 +54,35 @@ async def main():
     lookups.clear()
     check("connects to the address it checked", b"PUBLIC" in await tunnel(f"rebind.test:{port}") and lookups == ["rebind.test"])
     check("next lookup is checked again", b" 403 " in await tunnel(f"rebind.test:{port}"))
+    # the path and query go out exactly as sent
+    for path in ("//a/b", "/a?", "/a%2Fb?x=//y", "?q=1"):
+        await send(get("public.test", path)); want = path if path.startswith("/") else "/" + path
+        check("path " + path, hits[-1][1].startswith(b"GET " + want.encode() + b" HTTP/1.1\r\n"))
+    # the proxy marks its own answers; a connection that never asks for anything is closed without one
+    dead = socket.socket(); dead.bind(("127.0.0.2", 0)); e.port_ok = lambda p: p in (port, dead.getsockname()[1])
+    check("unreachable is marked", b"X-Reader-Egress: unreachable" in await tunnel(f"public.test:{dead.getsockname()[1]}")); dead.close()
+    r0, w0 = await asyncio.open_connection("127.0.0.1", e.port); w0.write_eof(); check("no request, no answer", await asyncio.wait_for(r0.read(), 5) == b""); w0.close()
+    # a server that accepts and then stops reading, with the browser gone: drop() leaves nothing behind
+    held = []
+    async def stall(r, w): held.append(w); await asyncio.sleep(3600)
+    st = await asyncio.start_server(stall, "127.0.0.2", 0, limit=1024); sp = st.sockets[0].getsockname()[1]; e.port_ok = lambda p: p in (port, sp)
+    clients = []
+    for _ in range(10):
+        r1, w1 = await asyncio.open_connection("127.0.0.1", e.port); w1.write(f"CONNECT public.test:{sp} HTTP/1.1\r\n\r\n".encode()); await r1.readuntil(b"\r\n\r\n")
+        w1.write(b"x" * 8_000_000); clients.append(w1)
+    await asyncio.sleep(0.5); before = len(e._tasks)
+    for w1 in clients: w1.transport.abort()
+    await asyncio.wait_for(e.drop(), 5)
+    check("drop ends stalled connections", before == 10 and not e._tasks and not e._open_w)
+    # a slow lookup left over from an earlier page is not counted after drop()
+    slow = loop.getaddrinfo
+    async def late(host, p, **kw):
+        if host != "slow.test": return await slow(host, p, **kw)
+        await asyncio.sleep(0.5); return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", p))]
+    loop.getaddrinfo = late
+    _, w2 = await asyncio.open_connection("127.0.0.1", e.port); w2.write(f"CONNECT slow.test:{port} HTTP/1.1\r\n\r\n".encode()); await asyncio.sleep(0.1)
+    await e.drop(); was = e.refused; await asyncio.sleep(0.8); check("late lookup not counted", e.refused == was); w2.close()
+    e.port_ok = lambda p: p == port
     # a second request on the same connection cannot name another target
     await send(get("public.test") + get("127.0.0.1", "/second"))
     for bad in (b"GET / HTTP/1.1\r\n\r\n", b"nonsense\r\n\r\n", b"GET ftp://public.test/ HTTP/1.1\r\n\r\n", b"CONNECT public.test HTTP/1.1\r\n\r\n", b"CONNECT :99999999 HTTP/1.1\r\n\r\n", b"GET http://public.test/ HTTP/1.1\r\nX: " + b"y" * 70000 + b"\r\n\r\n"):

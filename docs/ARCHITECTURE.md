@@ -52,8 +52,8 @@ shape plus an `serpvet` block with engine provenance and notes. `answer` is alwa
    link-local, metadata, CGNAT, NAT64, IPv4-mapped IPv6), redirects are re-checked hop by hop, and size and time are
    bounded.
 2. **Firecrawl** (optional) for thin or JavaScript-heavy pages.
-3. **Camoufox render.** The browser runs with a request interceptor that applies the same address policy to every
-   sub-resource and redirect.
+3. **Camoufox render.** The browser reaches the network only through a proxy in its container, which applies the same
+   address policy to every connection. A request interceptor stops most refused requests before that.
 4. **Byparr clearance** (optional) for interstitial challenges, with per-domain intervals and daily caps.
 
 PDF and image OCR run in a separate worker with no network access when it is configured.

@@ -6,6 +6,34 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-22
+
+A minor release with one security fix. 1.1.0-rc.2 was deployed to https://serpvet.com and measured against seven
+written criteria ([evidence](docs/release-evidence/1.1.0.md)). The changes are those of the two release candidates below.
+
+### Added
+
+- `/api/search` on the public site returns `off_topic_dropped` with a count per engine when off-topic YaCy results
+  were filtered out.
+
+### Changed
+
+- Dependencies: `playwright-core` 1.66.1 (app), `node-html-parser` 9.0.22 and `@modelcontextprotocol/server` 2.6.0
+  (gateway).
+
+### Fixed
+
+- `research` reports a failed or cancelled job as `failed` or `cancelled`, not as `ok` with no findings.
+- The page guard's time limit also covers reading the answer, so a stalled guard can't hang a read.
+- The GitHub release is created only after its images are published.
+
+### Security
+
+- **Upgrade if you run the browser service.** In 1.0.0 and earlier, its address policy did not cover every connection
+  a rendered page can open, so a hostile page could reach non-public addresses from inside the container unless a
+  firewall blocked them. All of the browser's connections now go through a proxy that applies the policy.
+- The gateway uses `hono` 4.13.27 and `@hono/node-server` 2.1.13, which fix seven published advisories.
+
 ## [1.1.0-rc.2] - 2026-12-22
 
 Second release candidate for 1.1.0. It adds the changes below to 1.1.0-rc.1 and is measured against the same written

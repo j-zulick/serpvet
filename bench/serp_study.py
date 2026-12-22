@@ -264,7 +264,8 @@ def main(argv=None):
     token = open(a.token_file, encoding="utf-8").read().strip()
     rows = run(a.gateway, token, read_queries(a.queries_file), a.out, a.title, a.language, a.country, a.gap)
     print(f"{len(rows)} queries; wrote {a.out}/study.md and study.json")
-    return 0
+    seen = any(c["observed"] for r in rows for c in r["cells"].values())
+    return 0 if seen else 1   # nothing observed: the run failed, though the file says why
 
 
 if __name__ == "__main__":

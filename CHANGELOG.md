@@ -8,9 +8,38 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
-- **An ops job that ends with a failure now fails its run.** `compare`, `study`, `run1`, `lfpush`, `import`, `compare3`,
-  `planner`, `yacy` and `guard` could report a failure and still exit 0, so a schedule showed them as fine. They now
-  alert and exit 1. `engines` exits 1 only when its alert was not delivered.
+- **An ops job that ends with a failure now fails its run.** Most jobs in `bench/ops_jobs.py` could report a failure, or
+  have every call refused, and still exit 0, so a schedule showed them as fine. Each job now states what counts as
+  success; anything else alerts and exits 1. `engines` exits 1 only when its alert was not delivered. `drift` no longer
+  compares two older captures when today's capture failed.
+
+## [1.1.0] - 2026-12-22
+
+A minor release with security fixes. 1.1.0-rc.2 was deployed to https://serpvet.com and measured against seven
+written criteria ([evidence](docs/release-evidence/1.1.0.md)). The changes are those of the two release candidates below.
+
+### Added
+
+- `/api/search` on the public site returns `off_topic_dropped` with a count per engine when off-topic YaCy results
+  were filtered out.
+
+### Changed
+
+- Dependencies: `playwright-core` 1.66.1 (app), `node-html-parser` 9.0.22 and `@modelcontextprotocol/server` 2.6.0
+  (gateway).
+
+### Fixed
+
+- `research` reports a failed or cancelled job as `failed` or `cancelled`, not as `ok` with no findings.
+- The page guard's time limit also covers reading the answer, so a stalled guard can't hang a read.
+- The GitHub release is created only after its images are published.
+
+### Security
+
+- **Upgrade if you run the browser service.** Before 1.1.0-rc.2, its address policy did not cover every connection
+  a rendered page can open, so a hostile page could reach non-public addresses from inside the container unless a
+  firewall blocked them. All of the browser's connections now go through a proxy that applies the policy.
+- The gateway uses `hono` 4.13.27 and `@hono/node-server` 2.1.13, which fix seven published advisories.
 
 ## [1.1.0-rc.2] - 2026-12-22
 

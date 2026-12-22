@@ -107,8 +107,9 @@ How the pieces fit:
 - **Scheduled checks with alerts.** A copy of the ops stack with a fixed Environment (`JOB=engines` daily,
   `JOB=drift` weekly) run by a scheduled Komodo Procedure. With `ALERT_WEBHOOK` set (an n8n webhook that emails you,
   for example), an engine that fails, a query whose results changed, or any job that stops with an error is POSTed
-  as JSON (`source`, `job`, `status`, `summary`, `at`, `out` plus details); a job error, or a job that ends with a failure it found, also exits 1 (`JOB=engines` only when its alert was not delivered), so the
-  Procedure run fails. Drift captures send no location, so for place-dependent queries Google picks one per request:
+  as JSON (`source`, `job`, `status`, `summary`, `at`, `out` plus details); a job error, or a job that ends
+  without the success it states (a refused call, a failed capture, a child script that observed nothing), also exits 1,
+  so the Procedure run fails. `JOB=engines` exits 1 only when its alert was not delivered. Drift captures send no location, so for place-dependent queries Google picks one per request:
   listing pages for different towns can make two captures minutes apart share no page (seen live for
   "f-150 lariat fx4 for sale florida"). Read a low overlap on such queries as location churn, not a ranking change.
 - **A daily public-site check.** A third copy of the ops stack with a fixed Environment (`JOB=site`, `REF=main`,

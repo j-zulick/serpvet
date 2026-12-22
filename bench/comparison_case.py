@@ -146,7 +146,7 @@ def main(argv=None):
     cells = run(a.gateway, token, a.query, a.out, a.location, a.language)
     observed = sum(1 for c in cells.values() if c["observed"])
     print(f"{observed} of {len(cells)} cells observed; wrote {a.out}/case.md and case.json")
-    return 0
+    return 0 if observed else 1   # nothing observed: the run failed, though the file says why
 
 
 if __name__ == "__main__":

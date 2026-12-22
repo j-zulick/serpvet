@@ -4,11 +4,13 @@
 import asyncio, ipaddress, json, socket, time, urllib.parse
 from aiohttp import web
 from camoufox.async_api import AsyncCamoufox
-LOCK = asyncio.Lock(); BROWSER = None; CM = None; VERSION = "camoufox-0.5.9+ssrf-20261108+goto-ddg-20261109+device-20261126+ddgdiag-20261130+slimhtml-20261201"
+from egress import Egress, firefox_prefs
+LOCK = asyncio.Lock(); BROWSER = None; CM = None; VERSION = "camoufox-0.5.9+ssrf-20261108+goto-ddg-20261109+device-20261126+ddgdiag-20261130+slimhtml-20261201+egress-20261222"
 # v3 (ssrf-20261108): address policy = only globally routable unicast (ipaddress.is_global), IPv4-mapped/6to4/NAT64 unwrapped,
 # ports 80/443 only (CAMOUFOX_ALLOWED_PORTS for tests), and every request the browser makes - including redirect hops, which
 # Playwright's route() does not see - is checked after the load, by URL and by the peer IP actually connected to; any non-public hop -> blocked_url, no content returned.
-# The network layer (ops/egress-lock.sh) is what stops the hop itself; this layer guarantees nothing private is returned.
+# v4 (egress-20261222): the browser's connections all go through the loopback proxy in egress.py, which applies the same policy to
+# the connection itself. The checks here remain: they stop most requests earlier and withhold a page that asked for a private address.
 import os
 PORTS = {int(p) for p in os.environ.get("CAMOUFOX_ALLOWED_PORTS", "80,443").split(",") if p.strip()}
 def _addr_ok(a):
@@ -37,12 +39,17 @@ def chain_ok(urls):
         if x.split(':', 1)[0].lower() in ("http", "https") and not public(x): return False
     return True
 async def peers_ok(responses):
-    """Check the IP the browser ACTUALLY connected to for every response (defeats DNS rebinding and redirect hops)."""
+    """Every response must have come through the egress proxy, which connects only to addresses it has checked."""
     for r in responses:
         try: a = await r.server_addr()
         except Exception: a = None
-        if a and (not _addr_ok(str(a.get("ipAddress", ""))) or int(a.get("port", 0)) not in PORTS): return False
+        # behind the proxy the peer is the proxy itself; any other peer is a connection that went around it
+        if a and (str(a.get("ipAddress", "")), int(a.get("port", 0))) != ("127.0.0.1", EGRESS.port): return False
     return True
+def _name_ok(host):
+    key = host.lower().rstrip('.')
+    return key != "localhost" and not key.endswith((".localhost", ".local", ".internal"))
+EGRESS = Egress(lambda a: _addr_ok(a), _name_ok, lambda p: p in PORTS)
 async def guard(route):
     ok = await asyncio.get_running_loop().run_in_executor(None, public, route.request.url)
     await (route.continue_() if ok else route.abort("blockedbyclient"))
@@ -66,12 +73,22 @@ async def _reset():
         if CM: await asyncio.wait_for(CM.__aexit__(None,None,None), 10)
     except Exception: pass
     BROWSER = None; CM = None
+    await EGRESS.drop()
+async def _launch():
+    """Have a running browser whose only way out is the egress proxy. Returns the refusal count to compare with later:
+    nothing from an earlier page is still connected when it is taken."""
+    global BROWSER, CM
+    if BROWSER is not None and not BROWSER.is_connected(): await _reset()
+    await EGRESS.drop()
+    if BROWSER is not None: return EGRESS.refused
+    port = await EGRESS.start()
+    CM = AsyncCamoufox(headless="virtual", humanize=False, geoip=False, block_webrtc=True, i_know_what_im_doing=True,
+                       proxy={"server": f"http://127.0.0.1:{port}"}, firefox_user_prefs=firefox_prefs(port))
+    BROWSER = await CM.__aenter__()
+    return EGRESS.refused
 async def _read(url, tmo, mx, ck=None, ua=None):
-        global BROWSER, CM
         t0 = time.time()
-        if BROWSER is None:
-            CM = AsyncCamoufox(headless="virtual", humanize=False, geoip=False, block_webrtc=True, i_know_what_im_doing=True)
-            BROWSER = await CM.__aenter__()
+        refused = await _launch()
         ctx = await BROWSER.new_context(**({"user_agent": ua} if ua else {}))
         if ck: await ctx.add_cookies(ck)
         seen = []; resps = []
@@ -80,21 +97,25 @@ async def _read(url, tmo, mx, ck=None, ua=None):
         try:
             await page.route("**/*", guard)
             resp = await page.goto(url, timeout=tmo, wait_until="domcontentloaded")
+            if resp and resp.headers.get("x-reader-egress") == "unreachable":   # the proxy's own answer, not a page
+                return web.json_response({"status":"failed","renderer":VERSION,"requested_url":url,"error":"connection_failed"}, status=502)
             try: await page.wait_for_load_state("networkidle", timeout=min(8000,tmo))
             except Exception: pass
             html = await page.content(); text = await page.evaluate("document.body ? document.body.innerText : ''")
             hops = list(seen) + [page.url]
             r0 = resp.request if resp else None
             while r0 is not None: hops.append(r0.url); r0 = r0.redirected_from
-            if not await peers_ok(resps) or not await asyncio.get_running_loop().run_in_executor(None, chain_ok, hops):
+            if EGRESS.refused != refused or not await peers_ok(resps) or not await asyncio.get_running_loop().run_in_executor(None, chain_ok, hops):
                 return web.json_response({"status":"blocked_url","renderer":VERSION,"requested_url":url,"reason":"non_public_hop"}, status=403)
             return web.json_response({"status":"ok","renderer":VERSION,"requested_url":url,"final_url":page.url,"http_status":resp.status if resp else None,
               "title":await page.title(),"text":text[:mx],"text_truncated":len(text)>mx,"html_chars":len(html),"elapsed_ms":int((time.time()-t0)*1000)})
         except Exception as e:
+            if EGRESS.refused != refused: return web.json_response({"status":"blocked_url","renderer":VERSION,"requested_url":url,"reason":"non_public_hop"}, status=403)
             return web.json_response({"status":"failed","renderer":VERSION,"requested_url":url,"error":type(e).__name__,"detail":str(e)[:300]}, status=502)
         finally:
             try: await asyncio.wait_for(ctx.close(), 10)
             except Exception: pass
+            await EGRESS.drop()
 # device emulation for /serp. Camoufox is Firefox, which has no touch/mobile mode, so a device is the
 # matching Firefox for Android user agent plus its viewport. Google picks its mobile/tablet layout from these. Answers say
 # how the device was produced ("browser_emulation"); a physical phone is a different condition.
@@ -253,10 +274,7 @@ async def _ai_mode_settle(page, budget_s=25.0):
         await asyncio.sleep(0.5)
     return last
 async def _serp(url, n, ck, ua, want_html=False, device="desktop", session="signed_out", mode="results"):
-    global BROWSER, CM
-    if BROWSER is None:
-        CM = AsyncCamoufox(headless="virtual", humanize=False, geoip=False, block_webrtc=True, i_know_what_im_doing=True)
-        BROWSER = await CM.__aenter__()
+    refused = await _launch()
     ctx = await BROWSER.new_context(**device_context(device, ua))
     if ck: await ctx.add_cookies(ck)
     seen = []; resps = []
@@ -277,7 +295,7 @@ async def _serp(url, n, ck, ua, want_html=False, device="desktop", session="sign
             chars = await _ai_mode_settle(page)
             if chars <= 0:
                 return web.json_response({"status": "unrecognised_page", "renderer": VERSION, "mode": mode, "page": {"title": (await page.title())[:120], "path": urllib.parse.urlparse(cur).path[:80], "challenge_text": bool(_CHALLENGE.search(body))}})
-            if not await peers_ok(resps) or not await asyncio.get_running_loop().run_in_executor(None, chain_ok, seen + [page.url]):
+            if EGRESS.refused != refused or not await peers_ok(resps) or not await asyncio.get_running_loop().run_in_executor(None, chain_ok, seen + [page.url]):
                 return web.json_response({"status":"blocked_url","renderer":VERSION}, status=403)
             html = await page.evaluate(SLIM_HTML_JS)
             out = {"status": "ok", "renderer": VERSION, "mode": mode, "answer_chars": chars, "params_applied": True, "device": device, "device_applied": True,
@@ -296,7 +314,7 @@ async def _serp(url, n, ck, ua, want_html=False, device="desktop", session="sign
         res = await page.evaluate(SERP_JS, n)
         await ctx.route("**/*", guard)   # covers the click-fallback tab; this page keeps its own page.route(guard)
         res, rstats = await resolve_links(ctx, page, res, page.url)
-        if not await peers_ok(resps) or not await asyncio.get_running_loop().run_in_executor(None, chain_ok, seen + [page.url]):
+        if EGRESS.refused != refused or not await peers_ok(resps) or not await asyncio.get_running_loop().run_in_executor(None, chain_ok, seen + [page.url]):
             return web.json_response({"status":"blocked_url","renderer":VERSION}, status=403)
         out = {"status":"ok","renderer":VERSION,"results": res, "links": rstats, "params_applied": True, "device": device, "device_applied": True,
                # title, path and whether the text reads like a challenge (never the text), so an empty page can be told apart
@@ -313,10 +331,12 @@ async def _serp(url, n, ck, ua, want_html=False, device="desktop", session="sign
             else: out["html_omitted"] = "too_large"
         return web.json_response(out)
     except Exception as e:
+        if EGRESS.refused != refused: return web.json_response({"status":"blocked_url","renderer":VERSION}, status=403)
         return web.json_response({"status":"failed","renderer":VERSION,"error":type(e).__name__}, status=502)
     finally:
         try: await asyncio.wait_for(ctx.close(), 10)
         except Exception: pass
+        await EGRESS.drop()
 # ddg-20261109: DuckDuckGo through the browser. DDG answers this server's IP with a bot challenge (HTTP 202) for plain
 # HTTP clients (SearXNG engine, curl), but serves the normal JS site to the real browser. Same lock/guard/post-load checks as /serp.
 DDG_JS = """(n) => { const out = []; for (const r of document.querySelectorAll('[data-testid="result"], article[data-nrn="result"]')) {
@@ -363,10 +383,7 @@ async def ddg(req):
         except asyncio.TimeoutError:
             await _reset(); return web.json_response({"status":"timeout"}, status=504)
 async def _ddg(url, n):
-    global BROWSER, CM
-    if BROWSER is None:
-        CM = AsyncCamoufox(headless="virtual", humanize=False, geoip=False, block_webrtc=True, i_know_what_im_doing=True)
-        BROWSER = await CM.__aenter__()
+    refused = await _launch()
     ctx = await BROWSER.new_context()
     seen = []; resps = []
     ctx.on("request", lambda r: seen.append(r.url)); ctx.on("response", lambda r: resps.append(r))
@@ -379,7 +396,7 @@ async def _ddg(url, n):
         if await page.query_selector('.anomaly-modal, form[action*="anomaly"]'):
             return web.json_response({"status":"captcha","renderer":VERSION})
         res = await page.evaluate(DDG_JS, n)
-        if not await peers_ok(resps) or not await asyncio.get_running_loop().run_in_executor(None, chain_ok, seen + [page.url]):
+        if EGRESS.refused != refused or not await peers_ok(resps) or not await asyncio.get_running_loop().run_in_executor(None, chain_ok, seen + [page.url]):
             return web.json_response({"status":"blocked_url","renderer":VERSION}, status=403)
         if not res:
             # Nothing matched the result selectors: say what the page was instead of "ok" with no results.
@@ -388,10 +405,12 @@ async def _ddg(url, n):
                 return web.json_response({"status": "unrecognised_page", "renderer": VERSION, "page": ddg_page_summary(d)})
         return web.json_response({"status":"ok","renderer":VERSION,"results": res})
     except Exception as e:
+        if EGRESS.refused != refused: return web.json_response({"status":"blocked_url","renderer":VERSION}, status=403)
         return web.json_response({"status":"failed","renderer":VERSION,"error":type(e).__name__}, status=502)
     finally:
         try: await asyncio.wait_for(ctx.close(), 10)
         except Exception: pass
+        await EGRESS.drop()
 async def health(_): return web.json_response({"status":"alive","renderer":VERSION})
 app = web.Application(client_max_size=16384); app.add_routes([web.post("/read", read), web.post("/serp", serp), web.post("/ddg", ddg), web.get("/healthz", health)])
 web.run_app(app, host="0.0.0.0", port=8790)

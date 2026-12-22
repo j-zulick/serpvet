@@ -6,9 +6,42 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Security
+
+- **The browser service applies the address policy to every connection.** The browser now reaches the network only
+  through a proxy inside its container. The proxy resolves each target once, refuses non-public addresses and connects
+  to the address it checked. CI tests this through the real browser.
+
+### Changed
+
+- **The browser service runs Camoufox 0.5.9 with Playwright 1.62.0.** This version installs one fixed browser build
+  (Firefox 158); the earlier one took the newest build at image time. Mobile and tablet captures now send the user
+  agent of that same Firefox version, and CI checks that they match.
+
+## [1.1.0-rc.1] - 2026-12-22
+
+Release candidate for 1.1.0, deployed and measured live against the written criteria in
+[docs/release-evidence/1.1.0.md](docs/release-evidence/1.1.0.md) before 1.1.0 ships. A minor version, not a patch:
+`off_topic_dropped` is a new field in the public search JSON. (This candidate was first merged as 1.0.1-rc.1 in #147;
+that version was never tagged.)
+
 ### Added
 
 - The public site's `/api/search` now returns `off_topic_dropped: { "<engine>": <count> }` when YaCy filters out off-topic results and omits it otherwise. `engines` is unchanged.
+
+### Fixed
+
+- **The page guard's time limit is reliable.** It used `AbortSignal.timeout()`, whose timer doesn't keep Node running,
+  so a process with nothing else pending could exit while waiting (on Node 22 this cancelled 14 tests in
+  `gateway/test/pagevet-guard.test.mjs`). The limit now also covers reading the response body, so a guard that sends
+  headers and then stalls answers `guard_timeout` instead of waiting. Two new tests cover both cases and fail on 1.0.0.
+- **Release notes wait for the images.** In `release.yml` the job that creates the GitHub Release now needs the image
+  job, so a release never points at images that are still building.
+
+### Changed
+
+- Dependencies: `playwright-core` 1.66.1 (app), `node-html-parser` 9.0.22 and `@modelcontextprotocol/server` 2.6.0
+  (gateway).
 
 ## [1.0.0] - 2026-12-18
 

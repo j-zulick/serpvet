@@ -15,6 +15,13 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH 
 mkdirSync(OUT + '/frames', { recursive: true });
 const results = [];
 const check = (name, ok, extra = '') => { results.push([ok ? 'PASS' : 'FAIL', name, extra]); };
+let finished = false;
+process.on('exit', () => {   // also runs when a step throws, so the checks made until then are still listed
+  for (const r of results) console.log(r.join('  '));
+  const failed = results.filter(r => r[0] !== 'PASS').length;
+  console.log(!finished ? `STOPPED EARLY after ${results.length} checks, ${failed} failed` : failed ? `${failed} BROWSER CHECKS FAILED` : `ALL ${results.length} BROWSER CHECKS PASS`);
+  if (failed || !finished) process.exitCode = 1;
+});
 
 async function axeRun(page, label) {
   await page.addScriptTag({ content: axe });
@@ -231,7 +238,4 @@ await smp.goto(siteBase); check('site home: no horizontal overflow at 390px', !(
 await sm.close(); siteSrv.close();
 
 await browser.close(); srv.close();
-for (const r of results) console.log(r.join('  '));
-const failed = results.filter(r => r[0] !== 'PASS').length;
-console.log(failed ? `${failed} BROWSER CHECKS FAILED` : `ALL ${results.length} BROWSER CHECKS PASS`);
-if (failed) process.exitCode = 1;
+finished = true;

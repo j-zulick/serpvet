@@ -86,3 +86,13 @@ test('serp history: an empty capture is saved when every engine answered, not wh
   assert.equal((await saved(misread('bing')))[0], 0, 'one engine misread the query');
   assert.equal((await saved([good('bing')]))[0], 1);
 });
+
+test('swapped letters count as one spelling mistake, and very long words are not compared letter by letter', () => {
+  const rows = title => [1, 2, 3].map(i => ({ title, url: `https://example.com/${i}`, engine: 'bing' }));
+  const dropped = (q, title) => dropMisreadEngines(rows(title), q).dropped;
+  assert.equal(dropped('recieve iphnoe updates', 'How to receive a new iPhone'), 0, 'two swaps in words of six and seven letters');
+  assert.equal(dropped('recieve iphnoe updates', 'Best stores and dictionary pages'), 3, 'an answer to something else still goes');
+  const long = c => c.repeat(20_000), typo = c => c.repeat(9_999) + 'q' + c.repeat(10_000), t0 = Date.now();
+  assert.equal(dropped(`${long('x')} ${long('z')}`, `${typo('x')} ${typo('z')} more`), 3);
+  assert.ok(Date.now() - t0 < 2000);
+});

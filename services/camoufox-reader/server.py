@@ -4,7 +4,7 @@
 import asyncio, ipaddress, json, socket, time, urllib.parse
 from aiohttp import web
 from camoufox.async_api import AsyncCamoufox
-LOCK = asyncio.Lock(); BROWSER = None; CM = None; VERSION = "camoufox-0.4.11+ssrf-20261108+goto-ddg-20261109+device-20261126+ddgdiag-20261130+slimhtml-20261201"
+LOCK = asyncio.Lock(); BROWSER = None; CM = None; VERSION = "camoufox-0.5.9+ssrf-20261108+goto-ddg-20261109+device-20261126+ddgdiag-20261130+slimhtml-20261201"
 # v3 (ssrf-20261108): address policy = only globally routable unicast (ipaddress.is_global), IPv4-mapped/6to4/NAT64 unwrapped,
 # ports 80/443 only (CAMOUFOX_ALLOWED_PORTS for tests), and every request the browser makes - including redirect hops, which
 # Playwright's route() does not see - is checked after the load, by URL and by the peer IP actually connected to; any non-public hop -> blocked_url, no content returned.

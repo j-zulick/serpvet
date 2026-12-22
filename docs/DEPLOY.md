@@ -109,7 +109,8 @@ How the pieces fit:
   for example), an engine that fails, a query whose results changed, or any job that stops with an error is POSTed
   as JSON (`source`, `job`, `status`, `summary`, `at`, `out` plus details); a job error, or a job that ends
   without the success it states (a refused call, a failed capture, a child script that observed nothing), also exits 1,
-  so the Procedure run fails. `JOB=engines` exits 1 only when its alert was not delivered. Drift captures send no location, so for place-dependent queries Google picks one per request:
+  so the Procedure run fails. When `JOB=drift` finds a
+  change or `JOB=engines` a failing engine, the run exits 1 only if the alert was not delivered. Drift captures send no location, so for place-dependent queries Google picks one per request:
   listing pages for different towns can make two captures minutes apart share no page (seen live for
   "f-150 lariat fx4 for sale florida"). Read a low overlap on such queries as location churn, not a ranking change.
 - **A daily public-site check.** A third copy of the ops stack with a fixed Environment (`JOB=site`, `REF=main`,
@@ -171,7 +172,8 @@ second app service next to your signed-in app, with its own gateway client.
 - **What visitors can reach:** the pages, `/api/search` and `/api/usage`. Research jobs, AI Overview audits,
   grounded answers, page reads, plan previews and the device grid answer `404 not_available_on_public_site` and
   never reach the gateway. Searches always ask `engines: ["searxng", "yacy"]`, desktop, signed out.
-  `/api/search` includes `off_topic_dropped: { "<engine>": <count> }` only when YaCy filters out off-topic results.
+  `/api/search` includes `off_topic_dropped: { "<engine>": <count> }` only when off-topic results were left out: YaCy rows
+  that miss the query, or every row of an open engine that answered a different question.
 - **Never Google, never paid calls:** the app's gateway client uses the `public` preset (`search`, `status`) and is
   listed in `RESEARCH_OPEN_ONLY_CLIENTS`, so the gateway itself refuses anything that would reach Google or spend money,
   even if the app were misconfigured ([SEARCH.md](SEARCH.md#sharing-per-client-and-per-user-limits)).

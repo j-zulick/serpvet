@@ -83,10 +83,7 @@ jobs:
       - name: NLI verdict logic (fake model)
         working-directory: services/nli-scorer
         run: python -m unittest test_nli_scorer
-      - name: Benchmark kit (scorer, adapters, fault injection)
-        working-directory: bench
-        run: python -m unittest tests/test_bench.py tests/test_run1.py tests/test_v030_tools.py
-      - name: Ops jobs (fake gateway and app) and the ops stack's client scripts
+      - name: Benchmark kit, ops jobs (fake gateway and app) and the ops stack's client scripts
         working-directory: bench
         run: pip install pyyaml==6.0.4 && python -m unittest discover -s tests
 

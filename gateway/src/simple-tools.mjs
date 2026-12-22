@@ -285,7 +285,10 @@ export function createSimpleTools({ call, registry = null, store = () => null, a
         // a capture is a new observation: never answered from the search cache (repeated looks and drift would compare copies)
         try { r = await registry.search({ query: a.query, engines: a.engines, device: c.device, session: c.session, location: c.location, language: c.language, num: a.num, fresh: true, store: true }, { signal, clientID: id }); }
         catch (e) { runs.push({ status: e?.code || 'search_failed' }); continue; }
-        const search_id = r.results.length || r.status === 'no_results' ? st.saveSearch(id, r, { source: 'serp', label: a.looks > 1 ? `look ${look + 1}/${a.looks}` : null }) : null;
+        // An empty capture is saved only when every engine asked really answered; otherwise a later compare would read a
+        // failed engine as every page having disappeared.
+        const empty = r.status === 'no_results' && !Object.values(r.engines || {}).some(e => e?.state === 'failed');
+        const search_id = r.results.length || empty ? st.saveSearch(id, r, { source: 'serp', label: a.looks > 1 ? `look ${look + 1}/${a.looks}` : null }) : null;
         runs.push({ status: r.status, search_id, r });
       }
       const last = [...runs].reverse().find(x => x.r) || runs[runs.length - 1] || { status: 'cancelled' };

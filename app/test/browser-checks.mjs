@@ -15,6 +15,13 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH 
 mkdirSync(OUT + '/frames', { recursive: true });
 const results = [];
 const check = (name, ok, extra = '') => { results.push([ok ? 'PASS' : 'FAIL', name, extra]); };
+let finished = false;
+process.on('exit', () => {   // also runs when a step throws, so the checks made until then are still listed
+  for (const r of results) console.log(r.join('  '));
+  const failed = results.filter(r => r[0] !== 'PASS').length;
+  console.log(!finished ? `STOPPED EARLY after ${results.length} checks, ${failed} failed` : failed ? `${failed} BROWSER CHECKS FAILED` : `ALL ${results.length} BROWSER CHECKS PASS`);
+  if (failed || !finished) process.exitCode = 1;
+});
 
 async function axeRun(page, label) {
   await page.addScriptTag({ content: axe });
@@ -145,6 +152,7 @@ const siteCalls = [];
 const siteGateway = { async call(tool, args) {
   if (tool !== 'search') return { status: 'unknown_tool', error: true };
   siteCalls.push(args);
+  if (args.query === 'misread example') return { status: 'no_results', query: args.query, page: 1, results: [], left_out: {}, engines: { searxng: { state: 'failed', reason: 'off_topic_dropped:10' }, yacy: { state: 'zero_results' } } };
   return { status: 'ok', query: args.query, page: args.page, fetched_at: '2026-12-02T03:00:00.000Z', engines: { searxng: { state: 'results' }, yacy: { state: 'results' } }, left_out: {},
     results: Array.from({ length: 10 }, (_, i) => ({ url: `https://kettles.example/guide-${i}`, title: i === 0 ? '<img src=x onerror=alert(1)> Gooseneck kettle guide' : `Kettle guide ${i + 1}: a long title that has to wrap on a narrow phone screen without overflowing`, snippet: 'How to pour slowly and precisely for pour-over coffee, with a thermometer and a timer.', ranks: i % 2 ? { brave: i + 1 } : { brave: i + 1, yacy: i + 2 }, independent_sources: i % 2 ? 1 : 2, fused_rank: i + 1, capture: { device: 'desktop' } })) };
 } };
@@ -182,6 +190,12 @@ for (const scheme of ['light', 'dark']) {
   await page.click('#allsites'); await page.waitForFunction(() => !location.search.includes('site='));
   check('site: "Search all sites" goes back ' + scheme, siteCalls.at(-1).site === undefined && !(await page.locator('#sitenote').isVisible()));
   await page.locator('#results .result').first().waitFor({ timeout: 5000 });
+  // an engine that answered a different question: the page says so, and doesn't say the engine was silent
+  const odd = await ctx.newPage(); await odd.goto(siteBase + '?q=misread+example');
+  await odd.waitForFunction(() => /No matching results/.test(document.querySelector('main').innerText), null, { timeout: 5000 });
+  const oddText = await odd.locator('main').innerText();
+  check('site: a misread query is explained ' + scheme, /Try again in a few minutes/.test(oddText) && /answered a different question/.test(oddText) && !/did not answer/.test(oddText), oddText.slice(-300));
+  await axeRun(odd, scheme + ' (public, misread query)'); await odd.screenshot({ path: OUT + `/site-misread-${scheme}.png` }); await odd.close();
   // saved copy: a plain link to the Internet Archive's copy of each result
   const saved = await page.locator('#results .saved').first().getAttribute('href');
   check('site: each result links its saved copy ' + scheme, saved === 'https://web.archive.org/web/https://kettles.example/guide-0' && (await page.locator('#results .saved').count()) === 10, saved);
@@ -231,7 +245,4 @@ await smp.goto(siteBase); check('site home: no horizontal overflow at 390px', !(
 await sm.close(); siteSrv.close();
 
 await browser.close(); srv.close();
-for (const r of results) console.log(r.join('  '));
-const failed = results.filter(r => r[0] !== 'PASS').length;
-console.log(failed ? `${failed} BROWSER CHECKS FAILED` : `ALL ${results.length} BROWSER CHECKS PASS`);
-if (failed) process.exitCode = 1;
+finished = true;

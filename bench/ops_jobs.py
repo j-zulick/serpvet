@@ -59,11 +59,12 @@ summary. The client token is read from TOKEN_FILE and never printed. Standard li
 QFILE may be relative to the repository root (docs/examples/...), so it works whatever REF is.
 
 Alerts: when ALERT_WEBHOOK is set (for example an n8n webhook), a JSON summary is POSTed to it when drift finds a change,
-when engines finds a failing engine, and when any job stops with an error (the job then exits 1). Every alert has
+when engines finds a failing engine, and when any job fails. Every alert has
 source, job, status ("changed", "failing" or "error"), summary (one line, usable as an email subject), at (UTC time)
 and out (the run directory), plus the job's details. Nothing is sent when ALERT_WEBHOOK is empty. A job that
-could not run alerts "error" and exits 1; a check that ran and reports status "failed" (JOB=site) alerts "failing",
-naming the parts that failed, and exits 1.
+could not run alerts "error" and exits 1. A job that ran but did not reach the success it states (see problems())
+alerts "failing", naming what failed, and exits 1. A finding is not a failure: when drift finds a change or engines a
+failing engine, the run exits 0 if the alert was delivered and 1 if it was not.
 """
 import json
 import re
@@ -157,7 +158,8 @@ def job_auto(j):
     j.save("verify-live.json", ver)
     fail = j.call("read", {"url": env("FAIL_URL")}) if env("FAIL_URL") else {}
     j.save("failed-read.json", fail)
-    return {"job_id": jid, "status": r.get("status"), "wall_s": round(time.time() - t0, 1), "export_md": md.get("status"),
+    bad = ["%s: %s" % (k, v.get("status")) for k, v in (("markdown export", md), ("JSON export", js), ("verify", ver)) if v.get("error")] if jid else []
+    return {"job_id": jid, "problems": bad, "status": r.get("status"), "wall_s": round(time.time() - t0, 1), "export_md": md.get("status"),
             "export_json": js.get("status"), "verify": {k: ver.get(k) for k in ("status", "verdict") if k in ver},
             "citation": c and c.get("source_id"), "failed_read": {k: fail.get(k) for k in ("status", "http_status") if k in fail}}
 
@@ -231,8 +233,9 @@ def job_lfpush(j):
 
 def job_import(j):
     rows = []
-    for part in split_items(env("IMPORT_PAGES")):
+    for n, part in enumerate(split_items(env("IMPORT_PAGES")), 1):
         if "|||" not in part:
+            rows.append({"query": "item %d" % n, "status": "invalid_item", "reason": "expected <query>|||<gzip+base64 page>"})
             continue
         q, b = part.split("|||", 1)
         args = {"action": "import", "query": q.strip(), "devices": [env("IMP_DEVICE", "desktop")], "sessions": [env("IMP_SESSION", "signed_out")],
@@ -917,7 +920,8 @@ def problems(name, result):
     if name == "compare3":   # no_saved_searches: normal before the first captures
         return [p for r in result for p in unless(r.get("query"), r.get("status"), ("ok", "partial", "no_saved_searches"))] or ([] if result else ["no queries"])
     if name == "drift":
-        return [p for r in result["rows"] for p in unless(r.get("query"), r.get("capture"), OK_SEARCH)] or ([] if result["rows"] else ["no queries"])
+        unsent = ["%d changed, alert %s" % (result["changed"], result["alert"])] if result.get("changed") and not str(result.get("alert")).startswith("sent_2") else []
+        return [p for r in result["rows"] for p in unless(r.get("query"), r.get("capture"), OK_SEARCH)] + unsent + ([] if result["rows"] else ["no queries"])
     if name == "engines":   # a delivered alert is this job's signal: an engine can be refused for weeks
         return ["%d failing, alert %s" % (result["failing"], result["alert"])] if result.get("failing") and not str(result.get("alert")).startswith("sent_2") else []
     return []   # crawl, mcp, gsc and site fail on their own; peek prints a file

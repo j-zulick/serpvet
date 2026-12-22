@@ -102,8 +102,10 @@ if (argv.includes('--tags')) {
   try {
     const tags = execFileSync('git', ['-C', root, 'tag', '-l'], { encoding: 'utf8' }).split('\n').filter(Boolean);
     const wrong = tags.filter(t => !TAG.test(t));
-    if (wrong.length) bad(`tags not in vX.Y.Z form: ${wrong.join(', ')}`); else ok(`${tags.length} tags, all in vX.Y.Z form`);
-    if (version) {
+    const blind = !tags.length && !/^0\.1\.0(-rc\.\d+)?$/.test(version || '');   // a first release has no tags yet
+    if (blind) bad('no tags in this clone, so the number cannot be checked (run: git fetch --tags)');
+    else if (wrong.length) bad(`tags not in vX.Y.Z form: ${wrong.join(', ')}`); else ok(`${tags.length} tags, all in vX.Y.Z form`);
+    if (version && !blind) {
       const vs = tags.filter(t => TAG.test(t)).map(t => t.slice(1));
       if (vs.includes(version)) bad(`v${version} is already a tag`);
       else if (vs.some(v => cmp(v, version) >= 0)) bad(`v${version} is not higher than the latest tag (${vs.sort(cmp).at(-1)})`);

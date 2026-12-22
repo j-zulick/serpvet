@@ -10,11 +10,24 @@ All notable changes to this project are documented here. The format follows
 
 - **An ops job that ends with a failure now fails its run.** Most jobs in `bench/ops_jobs.py` could report a failure, or
   have every call refused, and still exit 0, so a schedule showed them as fine. Each job now states what counts as
-  success; anything else alerts and exits 1. `engines` exits 1 only when its alert was not delivered. `drift` no longer
-  compares two older captures when today's capture failed.
+  success; anything else alerts and exits 1. When `drift` finds a change or `engines` a failing engine, the run exits 1
+  only if the alert was not delivered. `drift` no longer compares two older captures when today's capture failed.
 - **The browser service runs Camoufox 0.5.9 with Playwright 1.62.0.** This version installs one fixed browser build
   (Firefox 158); the earlier one took the newest build at image time. Mobile and tablet captures now send the user
   agent of that same Firefox version, and CI checks that they match.
+
+### Fixed
+
+- **An engine that answers a different question is left out.** An open engine sometimes answers one word of a query, so
+  "best hiking boots for narrow feet" could show ten shop and dictionary pages for "best". When an engine returns three
+  or more results and none holds two of the query's content words, they are dropped, counted in `off_topic_dropped`, and
+  an engine left with nothing is reported as failed. One fitting result keeps them all, and small
+  spelling mistakes in the query don't count against a result. This covers the public site,
+  `serp`, and `search` when it names engines, a device or a lens; the default `search` route is unchanged.
+- **The public site no longer keeps an empty page for ten minutes when an engine failed**, and says when results were
+  found but didn't match the search.
+- **Saved searches no longer record an empty page when an engine failed**, so a later compare doesn't read the failure as
+  every page having disappeared.
 
 ## [1.1.0] - 2026-12-22
 

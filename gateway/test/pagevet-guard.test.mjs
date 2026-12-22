@@ -1,6 +1,7 @@
 // PageVet guard: pages are cleaned by a (fake) pagevet-serve before any model reads them.
 // Synthetic pages only (example.com-style hosts); the only "instruction" is an obviously synthetic test string inside
 // the fixtures, so the tests can show it never reaches a model. No live calls.
+import { createServer } from 'node:http';
 import test from 'node:test'; import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdtempSync } from 'node:fs'; import { tmpdir } from 'node:os'; import { join } from 'node:path';
@@ -92,6 +93,15 @@ test('client: posts { url, html, policy } to /guard; service trouble comes back 
   assert.deepEqual(await g.guardPage({ url: 'not a url', html: 'x' }), { ok: false, reason: 'guard_request_invalid' });
   const slow = createPageGuard(guardPolicy({ ...ON, RESEARCH_PAGEVET_TIMEOUT_MS: '500' }), { fetchImpl: (u, i) => new Promise((_, rej) => i.signal.addEventListener('abort', () => rej(i.signal.reason))) });
   assert.deepEqual(await slow.guardPage({ url: 'https://a.example.com/', html: 'x' }), { ok: false, reason: 'guard_timeout' });
+  // Headers arrive, then the body stalls: the same timeout applies (a real server, so fetch's own body stream is tested).
+  const srv = createServer((_, res) => { res.writeHead(200, { 'content-type': 'application/json' }); res.write('{"allowed":'); });
+  await new Promise(done => srv.listen(0, '127.0.0.1', done));
+  let giveUp;
+  try {
+    const stalled = createPageGuard(guardPolicy({ ...ON, RESEARCH_PAGEVET_URL: `http://127.0.0.1:${srv.address().port}`, RESEARCH_PAGEVET_TIMEOUT_MS: '500' }));
+    const hung = new Promise(done => { giveUp = setTimeout(() => done('still waiting'), 5000); });
+    assert.deepEqual(await Promise.race([stalled.guardPage({ url: 'https://a.example.com/', html: 'x' }), hung]), { ok: false, reason: 'guard_timeout' });
+  } finally { clearTimeout(giveUp); srv.closeAllConnections(); srv.close(); }
 });
 
 test('input: the server\'s bytes when kept (read_page base64 or reader Buffer), otherwise the rendered text', () => {

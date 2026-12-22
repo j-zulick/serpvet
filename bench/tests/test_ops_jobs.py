@@ -20,6 +20,7 @@ class Fake(BaseHTTPRequestHandler):
     calls = []
     hooks = []
     billed = False
+    refuse = False
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["content-length"])))
@@ -27,6 +28,8 @@ class Fake(BaseHTTPRequestHandler):
         if self.path == "/hook":
             Fake.hooks.append(body)
             self.send_response(204); self.end_headers(); return
+        if Fake.refuse:
+            self.send_response(403); self.send_header("content-length", "0"); self.end_headers(); return
         a = body.get("arguments", {})
         if self.path == "/mcp":
             m = body.get("method")
@@ -104,6 +107,7 @@ class OpsJobsTest(unittest.TestCase):
         self.tok = os.path.join(self.d, "token"); open(self.tok, "w").write("synthetic-token\n")
         Fake.calls = []
         Fake.hooks = []
+        Fake.refuse = False
 
     def tearDown(self):
         self.srv.shutdown()
@@ -134,6 +138,52 @@ class OpsJobsTest(unittest.TestCase):
         self.assertEqual([s["query"] for s in sent], ["q one", "q two"])
         self.assertEqual((sent[0]["devices"], sent[0]["sessions"], sent[0]["html_gz_b64"]), (["mobile"], ["signed_out"], "H4sIAAAA"))
         self.assertNotIn("account", sent[0])
+
+    def test_a_failure_found_by_a_job_fails_the_run(self):
+        """A schedule sees only the exit code."""
+        P = ops_jobs.problems
+        for name, bad, good in [
+                ("compare", {"returncode": 2}, {"returncode": 0}), ("lfpush", {"returncode": 1}, {"returncode": 0}),
+                ("run1", {"run": 0, "scorer": 1}, {"run": 0, "scorer": 0}),
+                ("import", [{"query": "a", "status": "ok"}, {"query": "b", "status": "invalid_page"}], [{"query": "a", "status": "no_results"}, {"query": "b", "status": "empty_answer"}]),
+                ("compare3", [{"query": "a", "status": "failed"}], [{"query": "a", "status": "no_saved_searches"}]), ("compare3", [], [{"query": "a", "status": "ok"}]),
+                ("planner", {"status": "unreachable"}, {"status": "ok"}), ("yacy", {"status": "login_failed"}, {"status": "ok"}),
+                ("guard", {"job_status": "running"}, {"job_status": "ok"}), ("guard", {"job_status": "http_429"}, {"job_status": "ok"}),
+                ("yacy", {"status": "ok", "problems": ["search: 500"]}, {"status": "ok", "problems": []}),
+                ("drift", {"rows": [{"query": "a", "capture": "captcha"}]}, {"rows": [{"query": "a", "capture": "no_results"}]}),
+                ("answers", {"status": "failed"}, {"status": "partial"}), ("grounded", {"status": "http_403"}, {"status": "ok"}),
+                ("auto", {"status": "daily_job_limit"}, {"status": "ok"}), ("events", {"state": None}, {"state": "completed"}),
+                ("report", {"status": "no_report"}, {"status": "completed"}), ("aicited", {"status": "refused"}, {"status": "partial"})]:
+            self.assertEqual(len(P(name, bad)), 1, name)
+            self.assertEqual(P(name, good), [], name)
+        for sent, n in [("sent_204", 0), ("sent_500", 1), ("not_configured", 1), ("failed: timed out", 1)]:
+            self.assertEqual(len(P("engines", {"failing": 1, "alert": sent})), n, sent)
+        self.assertEqual(P("engines", {"failing": 0, "alert": "nothing_to_send"}), [])
+        ok = {"status": "ok", "search": {"status": "ok"}, "read": {"status": "ok"}}
+        self.assertEqual(P("check", ok), [])
+        self.assertEqual(P("check", {**ok, "read": {"status": "http_403"}}), ["read: http_403"])
+
+    def test_every_job_fails_when_the_gateway_refuses_everything(self):
+        Fake.refuse = True
+        qf = os.path.join(self.d, "q.txt"); open(qf, "w").write("one query\n")
+        jobs = {"check": {}, "auto": {"QUESTION": "q"}, "events": {"PEEK": "rj_x"}, "guard": {}, "grounded": {}, "answers": {}, "compare3": {"QUERIES": "a"},
+                "drift": {"QUERIES": "a"}, "engines": {"ENGINES": "bing", "GAP": "0"}, "import": {"IMPORT_PAGES": "a|||H4sIAAAA"},
+                "compare": {"QUERY": "a"}, "study": {"QFILE": qf, "GAP": "0"}}
+        for name, extra in jobs.items():
+            p = self.run_job(JOB=name, ALERT_WEBHOOK="", **extra)
+            self.assertEqual(p.returncode, 1, name + ": " + p.stdout[-600:] + p.stderr[-300:])
+            self.assertNotIn("synthetic-token", p.stdout + p.stderr, name)
+
+    def test_exit_code_and_alert_of_a_failed_run(self):
+        hook = "http://127.0.0.1:%d/hook" % self.srv.server_port
+        p = self.run_job(JOB="planner", PLANNER_URL="http://127.0.0.1:1/v1", ALERT_WEBHOOK=hook)
+        self.assertEqual(p.returncode, 1, p.stdout)
+        self.assertEqual([(h["job"], h["status"], h["failing"]) for h in Fake.hooks], [("planner", "failing", ["planner: unreachable"])])
+        self.assertIn('"problems": ["planner: unreachable"]', p.stdout)
+        p = self.run_job(JOB="yacy", YACY_URL="http://127.0.0.1:1", YACY_PASSWORD="", ALERT_WEBHOOK="")
+        self.assertEqual(p.returncode, 1, p.stdout)
+        p = self.run_job(JOB="compare3", QUERIES="q one")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
 
     def test_page_blocks_reads_the_google_engine_entry_not_the_registry_left_out(self):
         self.assertEqual(ops_jobs.page_blocks({"left_out": {"bing": "engine_unavailable"},
@@ -213,7 +263,7 @@ class OpsJobsTest(unittest.TestCase):
         Fake.billed = True
         try:
             p = self.run_job(JOB="aicited", QUERIES="best front brake rotors", GAP="0")
-            out = json.loads(p.stdout[p.stdout.index("{"):])
+            out = json.JSONDecoder().raw_decode(p.stdout[p.stdout.index("{"):])[0]
             self.assertEqual((out["status"], out["reason"], out["google_calls"]), ("refused", "billed_serp_api_configured", 0))
             self.assertEqual([c.get("tool") for c in Fake.calls], ["research_status"])
         finally:

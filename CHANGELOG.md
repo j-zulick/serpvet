@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **An ops job that ends with a failure now fails its run.** Most jobs in `bench/ops_jobs.py` could report a failure, or
+  have every call refused, and still exit 0, so a schedule showed them as fine. Each job now states what counts as
+  success; anything else alerts and exits 1. `engines` exits 1 only when its alert was not delivered. `drift` no longer
+  compares two older captures when today's capture failed.
+
 ### Fixed
 
 - **An engine that answers a different question is left out.** An open engine sometimes answers one word of a query, so

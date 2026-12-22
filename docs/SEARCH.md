@@ -184,6 +184,11 @@ From the server, YaCy (your own index) ranks loosely, so its results are kept on
 holds at least half of the query's content words; the number dropped is reported as `off_topic_dropped:N` on YaCy's
 engine entry. A result with too little text to judge (no snippet and a title under three words) is kept.
 
+An open engine sometimes answers one word of a query instead of the query. When an engine returns three or more results
+and none holds half of the content words, all of its results are left out and counted the same way, as
+`off_topic_dropped:N` on the `searxng` entry (or on the engine's own entry when it was named). One fitting result keeps
+them all. One-word queries and languages written without spaces are not judged.
+
 ## Open engines, tested from the server
 
 The open engines run through SearXNG. Tested on 30 November 2026 from the live server (a datacenter address), two

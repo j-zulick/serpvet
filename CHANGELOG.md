@@ -13,6 +13,11 @@ All notable changes to this project are documented here. The format follows
   says `failed` or `cancelled` with the `stop_reason`. A report that can't be fetched keeps its error (for example
   `report_tampered`), and one without a findings list answers `invalid_report`. A finished job that found nothing is
   still `ok`.
+- **An engine that answers a different question is left out.** An open engine sometimes answers one word of a query, so a
+  search for "best hiking boots for narrow feet" could show ten shop and dictionary pages for "best". When an engine
+  returns three or more results and none holds half of the query's content words, its results are dropped and counted
+  in `off_topic_dropped`. One fitting result keeps them all. One-word queries, and languages written without spaces,
+  are not judged.
 
 ### Security
 

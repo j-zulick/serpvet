@@ -8,7 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ## [1.1.0] - 2026-12-22
 
-A minor release with one security fix. 1.1.0-rc.2 was deployed to https://serpvet.com and measured against seven
+A minor release with security fixes. 1.1.0-rc.2 was deployed to https://serpvet.com and measured against seven
 written criteria ([evidence](docs/release-evidence/1.1.0.md)). The changes are those of the two release candidates below.
 
 ### Added
@@ -29,7 +29,7 @@ written criteria ([evidence](docs/release-evidence/1.1.0.md)). The changes are t
 
 ### Security
 
-- **Upgrade if you run the browser service.** In 1.0.0 and earlier, its address policy did not cover every connection
+- **Upgrade if you run the browser service.** Before 1.1.0-rc.2, its address policy did not cover every connection
   a rendered page can open, so a hostile page could reach non-public addresses from inside the container unless a
   firewall blocked them. All of the browser's connections now go through a proxy that applies the policy.
 - The gateway uses `hono` 4.13.27 and `@hono/node-server` 2.1.13, which fix seven published advisories.

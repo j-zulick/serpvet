@@ -99,13 +99,15 @@ for (const scheme of ['light', 'dark']) {
   await page.goto(base + '#audit'); await page.reload(); await page.keyboard.press('Tab'); await page.keyboard.press('Tab'); await page.keyboard.press('Tab');
   check('audit: keyboard reaches the audit tab ' + scheme, (await page.evaluate(() => document.activeElement?.id)) === 'tab-audit');
   await page.keyboard.press('Tab');
+  check('audit: then the device grid link ' + scheme, (await page.evaluate(() => document.activeElement?.getAttribute('href'))) === 'grid');
+  await page.keyboard.press('Tab');
   check('audit: then the query box ' + scheme, (await page.evaluate(() => document.activeElement?.id)) === 'audit-q');
   check('no console errors after audit ' + scheme, errors.length === 0, errors.join(' | '));
-  // keyboard: Tab reaches the mode tabs, then the search box
+  // keyboard: Tab reaches the four mode tabs, then the search box
   await page.goto(base); await page.keyboard.press('Tab');
   const first = await page.evaluate(() => document.activeElement?.id || document.activeElement?.tagName);
   check('keyboard focus starts at the mode tabs ' + scheme, first === 'tab-search', first);
-  await page.keyboard.press('Tab'); await page.keyboard.press('Tab'); await page.keyboard.press('Tab');
+  for (let i = 0; i < 4; i++) await page.keyboard.press('Tab');
   const second = await page.evaluate(() => document.activeElement?.id);
   check('then the search box ' + scheme, second === 'q', second);
   await ctx.close();
@@ -230,4 +232,6 @@ await sm.close(); siteSrv.close();
 
 await browser.close(); srv.close();
 for (const r of results) console.log(r.join('  '));
-console.log(results.every(r => r[0] === 'PASS') ? 'ALL BROWSER CHECKS PASS' : 'SOME CHECKS FAILED');
+const failed = results.filter(r => r[0] !== 'PASS').length;
+console.log(failed ? `${failed} BROWSER CHECKS FAILED` : `ALL ${results.length} BROWSER CHECKS PASS`);
+if (failed) process.exitCode = 1;

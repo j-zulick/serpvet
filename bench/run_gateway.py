@@ -59,7 +59,9 @@ def run(a):
 
 
 def normalize(a):
+    """Writes results.jsonl; returns how many questions got a report."""
     from normalize import gateway_report
+    reports = 0
     with open(os.path.join(a.out, "results.jsonl"), "w") as out:
         for fn in sorted(os.listdir(a.out)):
             if not fn.endswith(".json") or fn in ("run.json",):
@@ -70,10 +72,12 @@ def normalize(a):
                 rec = {"system": "ours", "question_id": b.get("id"), "repeat": b.get("repeat", 1), "status": d.get("status", "failed"), "answer": "", "claims": []}
             else:
                 u = (b.get("progress") or {}).get("usage", {})
+                reports += 1
                 rec = gateway_report(d["report"], question_id=b.get("id"), repeat=b.get("repeat", 1), wall_s=b.get("wall_seconds"),
                                      searches=u.get("searches"), pages_read=u.get("pages"))
             out.write(json.dumps(rec) + "\n")
     print("wrote", os.path.join(a.out, "results.jsonl"))
+    return reports
 
 
 if __name__ == "__main__":
@@ -96,4 +100,4 @@ if __name__ == "__main__":
         if not a.token_file:
             ap.error("--token-file is required to run questions")
         run(a)
-        normalize(a)
+        sys.exit(0 if normalize(a) else 1)   # no question got a report: the run failed

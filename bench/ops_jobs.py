@@ -350,6 +350,9 @@ def job_drift(j):
     floor, rows, changed = float(env("DRIFT_MIN_OVERLAP", "0.6")), [], []
     for q in queries_from_env():
         cap = j.call("serp", {"action": "capture", "query": q, "devices": ["desktop"], "sessions": ["signed_out"], "engines": ["google"]})
+        if cap.get("status") not in OK_SEARCH:   # two older captures would say nothing about today
+            rows.append({"query": q, "capture": cap.get("status"), "status": "capture_failed", "reason": cap.get("reason")})
+            continue
         blocks = page_blocks(cap if "engines" in cap else (cap.get("captured") or [{}])[0])   # what the page showed besides organic results
         item = cap if "engines" in cap else (cap.get("captured") or [{}])[0]
         g = (item.get("engines") or {}).get("google") or {}
@@ -546,6 +549,9 @@ def job_yacy(j):
             items = []
         out["search"] = {"query": q, "status": code, "results": len(items), "top": [i.get("link") for i in items[:5]]}
     out["status"] = "ok"
+    out["problems"] = ["crawl %s: %s" % (c["seed"], c["status"]) for c in crawls if c["status"] != 200] + \
+        (["status page: %s" % out["index"].get("status")] if not sizes and out["index"].get("status") != 200 else []) + \
+        (["search: %s" % out["search"]["status"]] if "search" in out and out["search"]["status"] != 200 else [])
     j.save("yacy.json", out)
     return out
 
@@ -879,6 +885,44 @@ JOBS = {"answers": job_answers, "check": job_check, "auto": job_auto, "report": 
         "guard": job_guard, "grounded": job_grounded, "aicited": job_aicited, "gsc": job_gsc}
 
 
+OK_SEARCH = ("ok", "partial", "no_results")   # the search ran; it may have found nothing
+
+
+def problems(name, result):
+    """What went wrong in a job that ran to the end without raising, as short phrases; an empty list when nothing did. A
+    schedule sees only the exit code, so each of these fails the run. Every job names what counts as success, so a status
+    nobody thought of is a problem, not a pass."""
+    def unless(label, status, good=("ok",)):
+        return [] if status in good else ["%s: %s" % (label, status)]
+    if name == "check":
+        return unless("gateway", result.get("status")) + unless("search", result["search"]["status"], ("ok", "partial")) + unless("read", result["read"].get("status"), ("ok", "partial"))
+    if name in ("auto", "planner", "yacy", "grounded"):
+        return unless(name, result.get("status")) + list(result.get("problems") or [])
+    if name == "answers":
+        return unless("answers", result.get("status"), ("ok", "partial"))
+    if name == "guard":
+        return unless("research job", result.get("job_status"))
+    if name == "events":
+        return [] if result.get("state") else ["no job state"]
+    if name == "report":
+        return ["no_report"] if result.get("status") == "no_report" else []
+    if name == "aicited":
+        return unless("captures", result.get("status"), ("ok", "partial"))
+    if name in ("compare", "study", "lfpush"):
+        return ["exit code %s" % result["returncode"]] if result.get("returncode") else []
+    if name == "run1":
+        return ["%s exit code %s" % (k, result[k]) for k in ("run", "scorer") if result.get(k)]
+    if name == "import":   # empty_answer: an AI Mode page that was saved, but showed no answer
+        return [p for r in result for p in unless(r.get("query"), r.get("status"), OK_SEARCH + ("empty_answer",))] or ([] if result else ["nothing to import"])
+    if name == "compare3":   # no_saved_searches: normal before the first captures
+        return [p for r in result for p in unless(r.get("query"), r.get("status"), ("ok", "partial", "no_saved_searches"))] or ([] if result else ["no queries"])
+    if name == "drift":
+        return [p for r in result["rows"] for p in unless(r.get("query"), r.get("capture"), OK_SEARCH)] or ([] if result["rows"] else ["no queries"])
+    if name == "engines":   # a delivered alert is this job's signal: an engine can be refused for weeks
+        return ["%d failing, alert %s" % (result["failing"], result["alert"])] if result.get("failing") and not str(result.get("alert")).startswith("sent_2") else []
+    return []   # crawl, mcp, gsc and site fail on their own; peek prints a file
+
+
 def main():
     name = env("JOB", "check")
     if name not in JOBS:
@@ -906,8 +950,13 @@ def main():
                                  "failing": parts})
         print(json.dumps(result, indent=1, default=str)[:20000], flush=True)
         return 1
+    found = problems(name, result)
     print(json.dumps(result, indent=1, default=str)[:20000], flush=True)
-    return 0
+    if not found:
+        return 0
+    sent = "already_tried" if name == "engines" else alert({"job": name, "status": "failing", "summary": "SerpVet %s job: %s" % (name, "; ".join(found)[:200]), "failing": found[:20]})
+    print(json.dumps({"status": "failed", "job": name, "problems": found[:20], "alert": sent}), flush=True)
+    return 1
 
 
 if __name__ == "__main__":

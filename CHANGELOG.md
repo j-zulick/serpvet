@@ -12,6 +12,9 @@ All notable changes to this project are documented here. The format follows
   have every call refused, and still exit 0, so a schedule showed them as fine. Each job now states what counts as
   success; anything else alerts and exits 1. When `drift` finds a change or `engines` a failing engine, the run exits 1
   only if the alert was not delivered. `drift` no longer compares two older captures when today's capture failed.
+- **The browser service runs Camoufox 0.5.9 with Playwright 1.62.0.** This version installs one fixed browser build
+  (Firefox 158); the earlier one took the newest build at image time. Mobile and tablet captures now send the user
+  agent of that same Firefox version, and CI checks that they match.
 
 ### Fixed
 

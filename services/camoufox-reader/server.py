@@ -5,7 +5,7 @@ import asyncio, ipaddress, json, socket, time, urllib.parse
 from aiohttp import web
 from camoufox.async_api import AsyncCamoufox
 from egress import Egress, firefox_prefs
-LOCK = asyncio.Lock(); BROWSER = None; CM = None; VERSION = "camoufox-0.4.11+ssrf-20261108+goto-ddg-20261109+device-20261126+ddgdiag-20261130+slimhtml-20261201+egress-20261222"
+LOCK = asyncio.Lock(); BROWSER = None; CM = None; VERSION = "camoufox-0.5.9+ssrf-20261108+goto-ddg-20261109+device-20261126+ddgdiag-20261130+slimhtml-20261201+egress-20261222"
 # v3 (ssrf-20261108): address policy = only globally routable unicast (ipaddress.is_global), IPv4-mapped/6to4/NAT64 unwrapped,
 # ports 80/443 only (CAMOUFOX_ALLOWED_PORTS for tests), and every request the browser makes - including redirect hops, which
 # Playwright's route() does not see - is checked after the load, by URL and by the peer IP actually connected to; any non-public hop -> blocked_url, no content returned.
@@ -121,8 +121,8 @@ async def _read(url, tmo, mx, ck=None, ua=None):
 # how the device was produced ("browser_emulation"); a physical phone is a different condition.
 DEVICES = {
     "desktop": None,
-    "mobile": {"user_agent": "Mozilla/5.0 (Android 14; Mobile; rv:135.0) Gecko/135.0 Firefox/135.0", "viewport": {"width": 412, "height": 915}},
-    "tablet": {"user_agent": "Mozilla/5.0 (Android 14; Tablet; rv:135.0) Gecko/135.0 Firefox/135.0", "viewport": {"width": 800, "height": 1280}},
+    "mobile": {"user_agent": "Mozilla/5.0 (Android 14; Mobile; rv:158.0) Gecko/158.0 Firefox/158.0", "viewport": {"width": 412, "height": 915}},
+    "tablet": {"user_agent": "Mozilla/5.0 (Android 14; Tablet; rv:158.0) Gecko/158.0 Firefox/158.0", "viewport": {"width": 800, "height": 1280}},
 }
 def device_context(device, ua=None):
     """Context options for a device. Unknown devices raise ValueError. A clearance user agent only applies to desktop,

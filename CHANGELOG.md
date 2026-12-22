@@ -6,6 +6,24 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-22
+
+Fixes, stricter exit codes for ops jobs and a browser update. 1.1.1-rc.1 was deployed to https://serpvet.com and measured
+against nine written criteria ([evidence](docs/release-evidence/1.1.1.md)). Eight were met. One, on how many results two
+queries return, was not, because the engine sent fewer; the evidence explains it. The changes are those of the release candidate below.
+
+### Changed
+
+- An ops job that ends with a failure now fails its run.
+- The browser service runs Camoufox 0.5.9 with one fixed browser build.
+
+### Fixed
+
+- An engine that answers a different question is left out. The page is then empty, with the reason, unless another engine
+  has results.
+- The public site no longer keeps an empty page for ten minutes when an engine failed.
+- Saved searches no longer record an empty page when an engine failed.
+
 ## [1.1.1-rc.1] - 2026-12-22
 
 First release candidate for 1.1.1. It is measured against written criteria and a baseline from 1.1.0 in

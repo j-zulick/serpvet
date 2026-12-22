@@ -10,8 +10,8 @@ All notable changes to this project are documented here. The format follows
 
 - **An ops job that ends with a failure now fails its run.** Most jobs in `bench/ops_jobs.py` could report a failure, or
   have every call refused, and still exit 0, so a schedule showed them as fine. Each job now states what counts as
-  success; anything else alerts and exits 1. `engines` exits 1 only when its alert was not delivered. `drift` no longer
-  compares two older captures when today's capture failed.
+  success; anything else alerts and exits 1. When `drift` finds a change or `engines` a failing engine, the run exits 1
+  only if the alert was not delivered. `drift` no longer compares two older captures when today's capture failed.
 
 ## [1.1.0] - 2026-12-22
 

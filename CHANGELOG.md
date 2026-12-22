@@ -25,6 +25,9 @@ All notable changes to this project are documented here. The format follows
 
 - The gateway's MCP HTTP layer uses `hono` 4.13.27 and `@hono/node-server` 2.1.13 (were 4.13.13 and 1.19.17), which fixes
   seven published advisories in those two packages. Lockfile only; no change to tools or responses.
+- **The browser service applies the address policy to every connection.** The browser now reaches the network only
+  through a proxy inside its container. The proxy resolves each target once, refuses non-public addresses and connects
+  to the address it checked. CI tests this through the real browser.
 
 ## [1.1.0-rc.1] - 2026-12-22
 

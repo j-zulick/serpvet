@@ -5,7 +5,7 @@
 | Component | Language | Role |
 |---|---|---|
 | `gateway/` | Node 24 | MCP + HTTP server. Auth, tool grants, rate limits, search routing, reading ladder, research jobs, evidence store, citation verification. |
-| `services/camoufox-reader` | Python | Stealth Firefox (Camoufox) for JavaScript pages and for the browser-only Google and DuckDuckGo search routes. Enforces its own address policy on every browser request. |
+| `services/camoufox-reader` | Python | Stealth Firefox (Camoufox) for JavaScript pages and for the browser-only Google and DuckDuckGo search routes. All of the browser's connections go through a proxy inside the container that applies the address policy to each one. |
 | `app/` | Node | Web UI. A dependency-free server holds its own gateway token (job tools only), streams progress to the browser over server-sent events, and exposes report, export and live re-check endpoints. |
 | `ops/monitor/` | Node | Scheduled engine-health and citation-rot monitors that call the gateway's HTTP API. |
 | `services/nli-scorer` | Python | CPU NLI cross-encoder (`DeBERTa-v3-base-mnli-fever-anli`) that scores whether a passage supports a claim. No network at runtime. |
@@ -52,8 +52,8 @@ shape plus an `serpvet` block with engine provenance and notes. `answer` is alwa
    link-local, metadata, CGNAT, NAT64, IPv4-mapped IPv6), redirects are re-checked hop by hop, and size and time are
    bounded.
 2. **Firecrawl** (optional) for thin or JavaScript-heavy pages.
-3. **Camoufox render.** The browser runs with a request interceptor that applies the same address policy to every
-   sub-resource and redirect.
+3. **Camoufox render.** The browser reaches the network only through a proxy in its container, which applies the same
+   address policy to every connection. A request interceptor stops most refused requests before that.
 4. **Byparr clearance** (optional) for interstitial challenges, with per-domain intervals and daily caps.
 
 PDF and image OCR run in a separate worker with no network access when it is configured.

@@ -36,6 +36,8 @@ export class ResponseCache {
   }
   set(key, value) {
     if (!this.ttlMs || !['ok', 'partial', 'no_results'].includes(value?.status)) return;
+    // an empty page while an engine failed may be fine on the next try
+    if (value.status === 'no_results' && Object.values(value.engines || {}).includes('failed')) return;
     this.map.delete(key); this.map.set(key, { value, expires: this.now() + this.ttlMs });
     while (this.map.size > this.max) this.map.delete(this.map.keys().next().value);
   }

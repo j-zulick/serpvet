@@ -187,3 +187,11 @@ test('pure helpers', () => {
   assert.equal(siteView({ status: 'ok', results: [], engines: {}, left_out: { yacy: 'unknown_engine' } }).engines.yacy, 'not_asked');
   const rl = new RateLimiter({ perMinute: 1, now: () => 1000 }); assert.equal(rl.take('a'), null); assert.equal(rl.take('a'), 60); assert.equal(rl.take('b'), null);
 });
+
+test('an empty answer is kept in the cache only when no engine failed', () => {
+  const c = new ResponseCache({ ttlMs: 60000 });
+  c.set('all answered', { status: 'no_results', results: [], engines: { searxng: 'zero_results', yacy: 'zero_results' } });
+  c.set('one failed', { status: 'no_results', results: [], engines: { searxng: 'failed', yacy: 'zero_results' } });
+  c.set('results', { status: 'partial', results: [{}], engines: { searxng: 'failed', yacy: 'results' } });
+  assert.deepEqual(['all answered', 'one failed', 'results'].map(k => Boolean(c.get(k))), [true, false, true]);
+});

@@ -13,6 +13,19 @@ All notable changes to this project are documented here. The format follows
   success; anything else alerts and exits 1. When `drift` finds a change or `engines` a failing engine, the run exits 1
   only if the alert was not delivered. `drift` no longer compares two older captures when today's capture failed.
 
+### Fixed
+
+- **An engine that answers a different question is left out.** An open engine sometimes answers one word of a query, so
+  "best hiking boots for narrow feet" could show ten shop and dictionary pages for "best". When an engine returns three
+  or more results and none holds two of the query's content words, they are dropped, counted in `off_topic_dropped`, and
+  an engine left with nothing is reported as failed. One fitting result keeps them all, and small
+  spelling mistakes in the query don't count against a result. This covers the public site,
+  `serp`, and `search` when it names engines, a device or a lens; the default `search` route is unchanged.
+- **The public site no longer keeps an empty page for ten minutes when an engine failed**, and says when results were
+  found but didn't match the search.
+- **Saved searches no longer record an empty page when an engine failed**, so a later compare doesn't read the failure as
+  every page having disappeared.
+
 ## [1.1.0] - 2026-12-22
 
 A minor release with security fixes. 1.1.0-rc.2 was deployed to https://serpvet.com and measured against seven

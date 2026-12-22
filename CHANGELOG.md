@@ -8,10 +8,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
-- **`research` no longer reports a failed answer as `ok`.** When a finished job's report couldn't be fetched, or came
-  back without a findings list, the tool answered `status: "ok"` with no findings, which reads as "nothing was found".
-  It now passes the error on (for example `no_report`) or answers `invalid_report`, with the `job_id` so the call can be
-  repeated. A report that really found nothing is still `ok`.
+- **`research` no longer reports a failed answer as `ok`.** A job that failed (for example when no source could be
+  read) or was cancelled answered `status: "ok"` with no findings, which reads as "nothing was found". The answer now
+  says `failed` or `cancelled` with the `stop_reason`. A report that can't be fetched keeps its error (for example
+  `report_tampered`), and one without a findings list answers `invalid_report`. A finished job that found nothing is
+  still `ok`.
 
 ## [1.0.1-rc.1] - 2026-12-22
 

@@ -1,5 +1,7 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
+import { mkdtempSync } from 'node:fs'; import { tmpdir } from 'node:os'; import { join } from 'node:path';
 import { z } from 'zod';
+import { createResearchJobs } from '../src/research-jobs/jobs.mjs';
 import { simpleSchemas, createSimpleTools, simpleDescriptions } from '../src/simple-tools.mjs';
 import { toolSchemas, descriptions } from '../src/platform.mjs';
 import { PRESETS } from '../bin/clients.mjs';
@@ -74,7 +76,7 @@ test('research: starts, waits, returns a compact cited answer; or returns job_id
 test('research: a report that cannot be fetched or has no findings list is an error, never ok with nothing found', async () => {
   const id = 'rj_' + 'd'.repeat(24), ready = { status: 'ok', report_ready: true };
   const collect = report => fake({ research_progress: ready, research_report: report }).tools.handle('c', 'research', S.research.parse({ question: 'collect it', job_id: id }));
-  assert.deepEqual(await collect({ status: 'no_report', error: true, state: 'completed', stop_reason: 'x' }), { job_id: id, status: 'no_report', error: true, state: 'completed', stop_reason: 'x' });
+  assert.deepEqual(await collect({ status: 'report_tampered', error: true, message: 'm', job_id: undefined }), { status: 'report_tampered', error: true, message: 'm', job_id: id });
   for (const bad of [undefined, {}, { status: 'ok' }, { status: 'ok', report: null }, { status: 'ok', report: { job_id: id, objective: 'Q?' } }]) {
     const r = await collect(bad);
     assert.deepEqual([r.status, r.error, r.job_id], ['invalid_report', true, id]);
@@ -82,6 +84,32 @@ test('research: a report that cannot be fetched or has no findings list is an er
   }
   const none = await collect({ status: 'ok', report_sha256: 'abc', report: { job_id: id, objective: 'Q?', findings: [] } });
   assert.deepEqual([none.status, none.findings, none.error], ['ok', [], undefined], 'a finished report that found nothing is still ok');
+});
+
+test('research: a job that failed or was cancelled says so, using the real job service', async () => {
+  const run = async ({ search, read }) => {
+    let jobs;
+    const call = async (c, n, a, s) => {
+      if (n === 'plan_research') return { status: 'ok', planner: 'l', queries: ['q'], limitations: [] };
+      if (n === 'research_search') return search;
+      if (n === 'read_page') return read(s);
+      return jobs.handle(c, n, a);
+    };
+    jobs = createResearchJobs({ env: {}, call, stateDir: mkdtempSync(join(tmpdir(), 'simple-research-')) });
+    return { jobs, tools: createSimpleTools({ call, sleep: () => new Promise(r => setTimeout(r, 10)) }) };
+  };
+  const ask = (t, o = {}) => t.handle('c', 'research', S.research.parse({ question: 'what is the throughput', wait_seconds: 20, ...o }));
+  const empty = await run({ search: { status: 'ok', results: [] }, read: () => ({ status: 'failed', error: true }) });
+  const f = await ask(empty.tools);
+  assert.deepEqual([f.status, f.stop_reason, f.findings], ['failed', 'no_readable_sources', []]);
+  const hang = await run({ search: { status: 'ok', results: [{ url: 'https://ex.example.com/a', title: 'T', engines: ['brave'] }] },
+    read: s => new Promise((_, no) => s.addEventListener('abort', () => no(Object.assign(Error('aborted'), { name: 'AbortError' })), { once: true })) });
+  const started = await ask(hang.tools, { wait_seconds: 0 });
+  await new Promise(r => setTimeout(r, 100));
+  await hang.jobs.handle('c', 'research_cancel', { job_id: started.job_id });
+  await hang.jobs.wait(started.job_id);
+  const c = await ask(hang.tools, { job_id: started.job_id });
+  assert.deepEqual([c.status, c.stop_reason, c.job_id], ['cancelled', 'cancelled', started.job_id]);
 });
 
 test('read, verify, status map to the detailed tools', async () => {

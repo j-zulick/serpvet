@@ -6,10 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-## [1.0.1-rc.1] - 2026-12-22
+## [1.1.0-rc.1] - 2026-12-22
 
-Release candidate for 1.0.1, deployed and measured live against the written criteria in
-[docs/release-evidence/1.0.1.md](docs/release-evidence/1.0.1.md) before 1.0.1 ships.
+Release candidate for 1.1.0, deployed and measured live against the written criteria in
+[docs/release-evidence/1.1.0.md](docs/release-evidence/1.1.0.md) before 1.1.0 ships. A minor version, not a patch:
+`off_topic_dropped` is a new field in the public search JSON. (This candidate was first merged as 1.0.1-rc.1 in #147;
+that version was never tagged.)
 
 ### Added
 

@@ -132,7 +132,7 @@ jobs:
       # The address policy through the real browser: pages try to reach a private server in every way a page can.
       - name: Camoufox reader keeps pages off private addresses
         if: ${{ matrix.image == 'services/camoufox-reader' }}
-        run: docker run --rm --shm-size 512m -v "$PWD/services/camoufox-reader/test_browser_policy.py:/home/cf/test_browser_policy.py:ro" "ci-${{ strategy.job-index }}" python test_browser_policy.py server.py
+        run: docker run --rm --shm-size 512m -v "$PWD/services/camoufox-reader/test_browser_policy.py:/test/test_browser_policy.py:ro" "ci-${{ strategy.job-index }}" python /test/test_browser_policy.py server.py
 
   # Same matrix as release.yml, without pushing: proves every release image (incl. arm64) builds before a tag.
   # Runs on main only, since the arm64 builds are slow under emulation.

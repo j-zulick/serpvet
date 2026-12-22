@@ -1,0 +1,40 @@
+// An open engine sometimes answers one word of a query instead of the query: "best hiking boots for narrow feet" can come
+// back as shop and dictionary pages for "best". dropMisreadEngines leaves such an engine's rows out.
+import { queryTerms } from './yacy.mjs';
+
+// Case, accents and a few letters that don't decompose, so "elections presidentielles" fits "Élections présidentielles".
+const LETTERS = { 'ß': 'ss', 'ø': 'o', 'đ': 'd', 'ł': 'l', 'æ': 'ae', 'œ': 'oe' };
+const fold = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').normalize('NFC').replace(/[ßøđłæœ]/g, c => LETTERS[c]);
+// Words the searcher excluded (-word, -"a phrase") are not words a result should hold.
+const withoutExcluded = q => q.replace(/(^|\s)-(?:"[^"]*"|\S+)/g, ' ');
+// Languages written without spaces between words can't be split into words here.
+const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
+const stem = t => t.length > 5 ? t.slice(0, Math.max(4, t.length - 3)) : t.length > 4 ? t.slice(0, 4) : t;
+const safeDecode = u => { try { return decodeURIComponent(String(u)); } catch { return String(u); } };
+
+// Pure. An engine is judged only on rows with enough text (a snippet, or a title of three or more words), and only when it
+// has three or more of them. It misread the query when not one of those rows holds two of the query's content words. A row
+// several engines found goes only when all of them misread it. Queries with under two content words are not judged.
+export function dropMisreadEngines(items, query, fallbackEngine = 'unknown') {
+  const none = { items, dropped: 0, engines: [] };
+  if (UNSPACED.test(String(query))) return none;
+  const terms = queryTerms(withoutExcluded(fold(query)));
+  if (terms.length < 2) return none;
+  const need = Math.min(2, Math.ceil(terms.length / 2)), stems = terms.map(stem);
+  const fits = x => {
+    const hay = fold(`${x.title || ''} ${x.snippet || x.content || ''} ${safeDecode(x.url)}`), joined = hay.replace(/[\s-]+/g, '');
+    // a model number may be written apart: "rtx5090" and "RTX 5090"
+    return stems.filter(s => hay.includes(s) || (/\d/.test(s) && joined.includes(s))).length >= need;
+  };
+  const enginesOf = x => Array.isArray(x.engines) && x.engines.length ? x.engines : [x.engine || fallbackEngine];
+  const by = new Map();
+  for (const x of items) {
+    if (!(x.snippet || x.content) && String(x.title || '').split(/\s+/).filter(Boolean).length < 3) continue;
+    const fit = fits(x);
+    for (const e of enginesOf(x)) { const c = by.get(e) || { rows: 0, fit: 0 }; c.rows++; if (fit) c.fit++; by.set(e, c); }
+  }
+  const misread = new Set([...by].filter(([, c]) => c.rows >= 3 && !c.fit).map(([e]) => e));
+  if (!misread.size) return none;
+  const kept = items.filter(x => enginesOf(x).some(e => !misread.has(e)));
+  return { items: kept, dropped: items.length - kept.length, engines: [...misread] };
+}

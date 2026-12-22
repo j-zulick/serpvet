@@ -185,9 +185,12 @@ holds at least half of the query's content words; the number dropped is reported
 engine entry. A result with too little text to judge (no snippet and a title under three words) is kept.
 
 An open engine sometimes answers one word of a query instead of the query. When an engine returns three or more results
-and none holds half of the content words, all of its results are left out and counted the same way, as
-`off_topic_dropped:N` on the `searxng` entry (or on the engine's own entry when it was named). One fitting result keeps
-them all. One-word queries and languages written without spaces are not judged.
+and none holds two of the content words, all of its results are left out and counted the same way, as
+`off_topic_dropped:N` on the `searxng` entry (or on the engine's own entry when it was named). If nothing is left, the
+entry's status is `answered_another_query` and its state `failed`. One fitting result keeps them all. Words excluded with
+`-` don't count, accents don't matter, and one-word queries and languages written without spaces are not judged. It can
+still leave out good results written in another language than the query. This covers the engine registry (the public
+site, `serp`, and `search` with engines, a device, a lens or rules), not the default `search` route.
 
 ## Open engines, tested from the server
 

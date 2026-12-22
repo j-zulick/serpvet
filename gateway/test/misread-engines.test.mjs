@@ -1,6 +1,7 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { dropMisreadEngines } from '../src/search/yacy.mjs';
+import { dropMisreadEngines } from '../src/search/misread.mjs';
 import { createProviders } from '../src/search/providers.mjs';
+import { lensQuery } from '../src/search/refine.mjs';
 
 // Synthetic rows: an engine that answered only the word "best" of the query.
 const Q = 'best hiking boots for narrow feet';
@@ -33,17 +34,32 @@ test('other languages and word forms still count as fitting', () => {
   assert.equal(dropMisreadEngines([row(['bing'], 'Our favourite boot for hikes', 'https://a.example/2', 'Fits a narrower foot.'), ...misread('bing', 3)], 'hiking boots narrow').dropped, 0);
 });
 
-test('providers: the drop is reported, and an answer left empty is no_results, not ok', async () => {
+test('providers: the drop is reported, and an engine left with nothing counts as failed, not as an empty answer', async () => {
   const run = async (name, results, attempts = []) => {
     const searchService = { engines: ['bing'], search: async () => ({ status: 'ok', results, attempts }) };
     return createProviders({ searchService }).find(p => p.name === name).run({ query: Q }, {});
   };
   for (const name of ['searxng', 'bing']) {
     const all = await run(name, misread('bing'));
-    assert.deepEqual([all.status, all.items, all.reason], ['no_results', [], 'off_topic_dropped:4'], name);
+    assert.deepEqual([all.status, all.items, all.reason], ['answered_another_query', [], 'off_topic_dropped:4'], name);
     const fine = await run(name, [good('bing')]);
     assert.deepEqual([fine.status, fine.items.length, 'reason' in fine], ['ok', 1, false], name);
   }
   const some = await run('searxng', [...misread('bing'), good('brave')]);
   assert.deepEqual([some.status, some.items.length, some.reason], ['ok', 1, 'off_topic_dropped:4']);
+});
+
+test('excluded words are not required: typed, quoted, or from a lens', () => {
+  const rows = [1, 2, 3].map(i => row(['bing'], 'Mechanical keyboard review', `https://keys.example/${i}`));
+  for (const q of ['mechanical keyboard -video -youtube -beginner -cheap', 'mechanical keyboard -"gift guide" -"coupon code"',
+    lensQuery('mechanical keyboard', { keywords_out: ['best buy', 'amazon deals', 'coupon code', 'gift guide'] })]) assert.equal(dropMisreadEngines(rows, q).dropped, 0, q);
+});
+
+test('long queries need two words, not half; accents, split model numbers and rows with no text do not cause a drop', () => {
+  const three = (title, content = 'x') => [1, 2, 3].map(i => row(['bing'], title, `https://ok.example/${i}`, content));
+  assert.equal(dropMisreadEngines(three('Groundhog Day (1993) movie', 'A man relives one day.'), 'movie where guy wakes up same day over and over again funny').dropped, 0);
+  assert.equal(dropMisreadEngines(three('Résultats des élections'), 'resultats elections presidentielles').dropped, 0);
+  assert.equal(dropMisreadEngines(three('GeForce RTX 5090 or Radeon RX 9900'), 'rtx5090 vs rx9900').dropped, 0);
+  assert.equal(dropMisreadEngines(three('PEP', null), 'python free threading status').dropped, 0);
+  assert.equal(dropMisreadEngines([...misread('bing'), row(['bing'], 'Best TV programmes', 'https://tv.example/')], 'best budget mechanical keyboard for programming').items.length, 0, 'one shared word is not enough');
 });

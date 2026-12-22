@@ -1,7 +1,7 @@
 // Rebuild S1: the existing engine code, wrapped as registry providers. The engines themselves are unchanged.
 // Device support (S2): Google offers mobile and tablet through the browser route (free) or SerpApi. Signed-in results (S4) come from the browser route with a dedicated account's session, when enabled.
 import { ddgRegion } from '../engine-router.mjs';
-import { dropMisreadEngines } from './yacy.mjs';
+import { dropMisreadEngines } from './misread.mjs';
 
 const SAFE = { moderate: '1', strict: '2', off: '0' };
 
@@ -14,7 +14,7 @@ export function createProviders({ searchService = null, google = null, ddg = nul
         pageno: req.page || 1, num_results: Math.min(20, (req.num || 10) * 2),
         ...(req.time_range ? { time_range: req.time_range === 'week' ? 'month' : req.time_range } : {}) }, clientID, signal);
       const { items, dropped } = dropMisreadEngines(Array.isArray(r?.results) ? r.results : [], req.query, 'searxng');
-      return { status: dropped && !items.length ? 'no_results' : r?.status || 'unknown', items, ...(dropped ? { reason: `off_topic_dropped:${dropped}` } : {}) };
+      return { status: dropped && !items.length ? 'answered_another_query' : r?.status || 'unknown', items, ...(dropped ? { reason: `off_topic_dropped:${dropped}` } : {}) };
     },
   });
   // Each configured open engine (RESEARCH_ENGINES: brave, bing, yahoo, ...) can also be named on its own, e.g.
@@ -31,7 +31,7 @@ export function createProviders({ searchService = null, google = null, ddg = nul
         // Why it failed, from SearXNG's attempt for this engine: upstream_rate_limited, upstream_captcha, cooldown, ...
         const a = (Array.isArray(r?.attempts) ? r.attempts : []).find(x => x.engine === name && x.status !== 'ok');
         const { items, dropped } = dropMisreadEngines(Array.isArray(r?.results) ? r.results : [], req.query, name);
-        return { status: dropped && !items.length ? 'no_results' : r?.status || 'unknown', items,
+        return { status: dropped && !items.length ? 'answered_another_query' : r?.status || 'unknown', items,
           ...(a ? { reason: a.reason || a.status, ...(a.retry_at ? { retry_at: a.retry_at } : {}) } : dropped ? { reason: `off_topic_dropped:${dropped}` } : {}) };
       },
     });

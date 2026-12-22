@@ -83,46 +83,21 @@ export function queryTerms(query) {
   return [...new Set(String(query || '').toLowerCase().replace(/\b[a-z]+:\S+/g, ' ').split(/[^\p{L}\p{N}]+/u).filter(w => w.length >= 3 && !STOP.has(w)))].slice(0, 12);
 }
 
-// How many of the query's content words a result's title, snippet or URL holds (a word matches by its first 4+ letters,
-// so "shoe" finds "shoes").
-const stemsOf = terms => terms.map(t => t.length > 5 ? t.slice(0, Math.max(4, t.length - 3)) : t.length > 4 ? t.slice(0, 4) : t);
-function wordsHeld(x, stems) {
-  const hay = `${x.title || ''} ${x.snippet || x.content || ''} ${decodeURIComponentSafe(x.url)}`.toLowerCase();
-  return stems.filter(st => hay.includes(st)).length;
-}
-
-// Pure: YaCy's own index ranks loosely, so a result is kept only when it holds at least half of the query's content
-// words. Queries with no content words keep everything, and so do items with too little text to judge (no snippet and a
-// title under 3 words). Returns the kept items, re-ranked, and how many were dropped.
+// Pure: YaCy's own index ranks loosely, so a result is kept only when its title, snippet or URL holds at least half of
+// the query's content words (a word matches by its first 4+ letters, so "shoe" finds "shoes"). Queries with no content
+// words keep everything, and so do items with too little text to judge (no snippet and a title under 3 words).
+// Returns the kept items, re-ranked, and how many were dropped.
 export function yacyOnTopic(items, query) {
   const terms = queryTerms(query);
   if (!terms.length) return { items, dropped: 0 };
-  const need = Math.max(1, Math.ceil(terms.length / 2)), stems = stemsOf(terms);
+  const need = Math.max(1, Math.ceil(terms.length / 2));
+  const stems = terms.map(t => t.length > 5 ? t.slice(0, Math.max(4, t.length - 3)) : t.length > 4 ? t.slice(0, 4) : t);
   const kept = items.filter(x => {
     if (!x.snippet && String(x.title || '').split(/\s+/).filter(Boolean).length < 3) return true;
-    return wordsHeld(x, stems) >= need;
+    const hay = `${x.title || ''} ${x.snippet || ''} ${decodeURIComponentSafe(x.url)}`.toLowerCase();
+    return stems.filter(st => hay.includes(st)).length >= need;
   });
   return { items: kept.map((x, i) => ({ ...x, rank: i + 1 })), dropped: items.length - kept.length };
-}
-
-// Pure: an engine sometimes answers one word of a query instead of the query ("best hiking boots for narrow feet"
-// returns Best Buy and dictionary pages for "best"). Its rows are dropped only when it returned three or more and not
-// one of them holds half of the content words, so an engine with even one fitting row keeps them all. A row several
-// engines found is dropped only when all of them are judged so. Queries with under two content words, or written without
-// spaces between words (Chinese, Japanese, Thai...), are not judged.
-const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
-export function dropMisreadEngines(items, query, fallbackEngine = 'unknown') {
-  const terms = queryTerms(query);
-  if (terms.length < 2 || UNSPACED.test(String(query))) return { items, dropped: 0, engines: [] };
-  const need = Math.ceil(terms.length / 2), stems = stemsOf(terms), by = new Map();
-  const enginesOf = x => Array.isArray(x.engines) && x.engines.length ? x.engines : [x.engine || fallbackEngine];
-  for (const x of items) for (const e of enginesOf(x)) {
-    const c = by.get(e) || { rows: 0, fit: 0 }; c.rows++; if (wordsHeld(x, stems) >= need) c.fit++; by.set(e, c);
-  }
-  const misread = new Set([...by].filter(([, c]) => c.rows >= 3 && c.fit === 0).map(([e]) => e));
-  if (!misread.size) return { items, dropped: 0, engines: [] };
-  const kept = items.filter(x => enginesOf(x).some(e => !misread.has(e)));
-  return { items: kept, dropped: items.length - kept.length, engines: [...misread] };
 }
 function decodeURIComponentSafe(u) { try { return decodeURIComponent(String(u)); } catch { return String(u); } }
 

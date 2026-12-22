@@ -61,5 +61,8 @@ test('long queries need two words, not half; accents, split model numbers and ro
   assert.equal(dropMisreadEngines(three('Résultats des élections'), 'resultats elections presidentielles').dropped, 0);
   assert.equal(dropMisreadEngines(three('GeForce RTX 5090 or Radeon RX 9900'), 'rtx5090 vs rx9900').dropped, 0);
   assert.equal(dropMisreadEngines(three('PEP', null), 'python free threading status').dropped, 0);
+  // Misspelled queries: the engine corrected the spelling and answered well.
+  for (const [q, title] of [['wether forcast pittsburg', '10-Day Weather Forecast for Pittsburgh'], ['restarant nere me', 'The 10 best restaurants in town'], ['acomodate vs accomodate speling', 'Accommodate: definition and spelling']])
+    assert.equal(dropMisreadEngines(three(title), q).dropped, 0, q);
   assert.equal(dropMisreadEngines([...misread('bing'), row(['bing'], 'Best TV programmes', 'https://tv.example/')], 'best budget mechanical keyboard for programming').items.length, 0, 'one shared word is not enough');
 });

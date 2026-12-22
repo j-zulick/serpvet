@@ -71,6 +71,19 @@ test('research: starts, waits, returns a compact cited answer; or returns job_id
   assert.equal((await failed.tools.handle('c', 'research', S.research.parse({ question: 'q that fails' }))).status, 'failed');
 });
 
+test('research: a report that cannot be fetched or has no findings list is an error, never ok with nothing found', async () => {
+  const id = 'rj_' + 'd'.repeat(24), ready = { status: 'ok', report_ready: true };
+  const collect = report => fake({ research_progress: ready, research_report: report }).tools.handle('c', 'research', S.research.parse({ question: 'collect it', job_id: id }));
+  assert.deepEqual(await collect({ status: 'no_report', error: true, state: 'completed', stop_reason: 'x' }), { job_id: id, status: 'no_report', error: true, state: 'completed', stop_reason: 'x' });
+  for (const bad of [undefined, {}, { status: 'ok' }, { status: 'ok', report: null }, { status: 'ok', report: { job_id: id, objective: 'Q?' } }]) {
+    const r = await collect(bad);
+    assert.deepEqual([r.status, r.error, r.job_id], ['invalid_report', true, id]);
+    assert.equal('findings' in r, false);
+  }
+  const none = await collect({ status: 'ok', report_sha256: 'abc', report: { job_id: id, objective: 'Q?', findings: [] } });
+  assert.deepEqual([none.status, none.findings, none.error], ['ok', [], undefined], 'a finished report that found nothing is still ok');
+});
+
 test('read, verify, status map to the detailed tools', async () => {
   const { calls, tools } = fake({ read_page: { status: 'ok', text: 'T' }, verify_citation: { status: 'ok' }, research_status: { status: 'ok', version: '1.2.0', search: { engines: ['bing'] }, page_formats: ['html'], firecrawl: { enabled: true }, camoufox: { enabled: true }, research_jobs: { enabled: true }, model_mode: 'local', google: { cache_entries: 2, providers: { browser: { configured: true, used_today: 3, daily_limit: 100 }, serper: { configured: false } } } } });
   assert.equal((await tools.handle('c', 'read', S.read.parse({ url: 'https://a.example' }))).text, 'T');

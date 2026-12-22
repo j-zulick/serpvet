@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **`research` no longer reports a failed answer as `ok`.** When a finished job's report couldn't be fetched, or came
+  back without a findings list, the tool answered `status: "ok"` with no findings, which reads as "nothing was found".
+  It now passes the error on (for example `no_report`) or answers `invalid_report`, with the `job_id` so the call can be
+  repeated. A report that really found nothing is still `ok`.
+
 ## [1.0.1-rc.1] - 2026-12-22
 
 Release candidate for 1.0.1, deployed and measured live against the written criteria in

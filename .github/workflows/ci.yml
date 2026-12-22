@@ -130,7 +130,7 @@ jobs:
           docker exec -i reader python - <<'PY'
           import ast, asyncio, re
           from camoufox.async_api import AsyncCamoufox
-          tree = ast.parse(open("/home/cf/server.py").read())
+          tree = ast.parse(open("server.py").read())
           devices = next(ast.literal_eval(n.value) for n in tree.body if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") == "DEVICES")
           async def main():
               async with AsyncCamoufox(headless="virtual", humanize=False, geoip=False, block_webrtc=True, i_know_what_im_doing=True) as b:

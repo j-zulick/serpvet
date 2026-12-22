@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **An ops job that ends with a failure now fails its run.** Most jobs in `bench/ops_jobs.py` could report a failure, or
+  have every call refused, and still exit 0, so a schedule showed them as fine. Each job now states what counts as
+  success; anything else alerts and exits 1. `engines` exits 1 only when its alert was not delivered. `drift` no longer
+  compares two older captures when today's capture failed.
+
 ## [1.1.0] - 2026-12-22
 
 A minor release with security fixes. 1.1.0-rc.2 was deployed to https://serpvet.com and measured against seven

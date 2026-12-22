@@ -6,9 +6,28 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.1-rc.1] - 2026-12-22
+
+Release candidate for 1.0.1, deployed and measured live against the written criteria in
+[docs/release-evidence/1.0.1.md](docs/release-evidence/1.0.1.md) before 1.0.1 ships.
+
 ### Added
 
 - The public site's `/api/search` now returns `off_topic_dropped: { "<engine>": <count> }` when YaCy filters out off-topic results and omits it otherwise. `engines` is unchanged.
+
+### Fixed
+
+- **The page guard's time limit is reliable.** It used `AbortSignal.timeout()`, whose timer doesn't keep Node running,
+  so a process with nothing else pending could exit while waiting (on Node 22 this cancelled 14 tests in
+  `gateway/test/pagevet-guard.test.mjs`). The limit now also covers reading the response body, so a guard that sends
+  headers and then stalls answers `guard_timeout` instead of waiting. Two new tests cover both cases and fail on 1.0.0.
+- **Release notes wait for the images.** In `release.yml` the job that creates the GitHub Release now needs the image
+  job, so a release never points at images that are still building.
+
+### Changed
+
+- Dependencies: `playwright-core` 1.66.1 (app), `node-html-parser` 9.0.22 and `@modelcontextprotocol/server` 2.6.0
+  (gateway).
 
 ## [1.0.0] - 2026-12-18
 

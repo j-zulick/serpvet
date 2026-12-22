@@ -114,13 +114,20 @@ export function createPageGuard(policy, { fetchImpl = fetch } = {}) {
   async function guardPage({ url, html }, signal) {
     const req = guardRequestSchema.safeParse({ url, html, policy: policy.policy });
     if (!req.success) return { ok: false, reason: 'guard_request_invalid' };
-    const s = AbortSignal.any([AbortSignal.timeout(policy.timeoutMs), ...(signal ? [signal] : [])]);
-    let res;
-    try { res = await fetchImpl(policy.endpoint + '/guard', { method: 'POST', redirect: 'error', signal: s, headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify(req.data) }); }
-    catch (e) { return { ok: false, reason: e?.name === 'TimeoutError' ? 'guard_timeout' : e?.name === 'AbortError' ? 'guard_aborted' : 'guard_unreachable' }; }
-    if (!res?.ok) return { ok: false, reason: 'guard_http_' + (Number.isInteger(res?.status) ? res.status : 'error') };
+    // A referenced timer, not AbortSignal.timeout(): that one is unref'd, so a process with nothing else pending
+    // (a CLI run, a test) can exit mid-await instead of reporting guard_timeout. The limit covers the headers and the body.
+    const timeout = new AbortController();
+    const timer = setTimeout(() => timeout.abort(new DOMException('guard timed out', 'TimeoutError')), policy.timeoutMs);
+    const s = AbortSignal.any([timeout.signal, ...(signal ? [signal] : [])]);
+    const failed = e => ({ ok: false, reason: e?.name === 'TimeoutError' ? 'guard_timeout' : e?.name === 'AbortError' ? 'guard_aborted' : 'guard_unreachable' });
     let body;
-    try { body = await res.text(); } catch { return { ok: false, reason: 'guard_unreachable' }; }
+    try {
+      let res;
+      try { res = await fetchImpl(policy.endpoint + '/guard', { method: 'POST', redirect: 'error', signal: s, headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify(req.data) }); }
+      catch (e) { return failed(e); }
+      if (!res?.ok) return { ok: false, reason: 'guard_http_' + (Number.isInteger(res?.status) ? res.status : 'error') };
+      try { body = await res.text(); } catch (e) { return failed(e); }
+    } finally { clearTimeout(timer); }
     if (typeof body !== 'string' || Buffer.byteLength(body) > MAX_RESPONSE_BYTES) return { ok: false, reason: 'guard_response_too_large' };
     let json; try { json = JSON.parse(body); } catch { return { ok: false, reason: 'guard_response_invalid' }; }
     return mapGuardResponse(json);

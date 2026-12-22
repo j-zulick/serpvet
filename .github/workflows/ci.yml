@@ -144,6 +144,13 @@ jobs:
                       assert ua == d["user_agent"] and re.search(r"Firefox/(\d+)", ua).group(1) == major, "user agent and browser version differ"
                       assert width == d["viewport"]["width"], "viewport not applied"
                       await ctx.close()
+                  # The address policy checks the IP each response came from. If the browser stopped reporting it, that
+                  # check would pass silently, so require a real answer here.
+                  page = await b.new_page()
+                  resp = await page.goto("https://example.com/")
+                  addr = await resp.server_addr()
+                  print("peer reported", bool(addr and addr.get("ipAddress")), (addr or {}).get("port"))
+                  assert addr and addr.get("ipAddress") and int(addr["port"]) == 443, "browser does not report the peer address"
           asyncio.run(main())
           PY
 

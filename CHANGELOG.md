@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **`research` no longer reports a failed answer as `ok`.** A job that failed (for example when no source could be
+  read) or was cancelled answered `status: "ok"` with no findings, which reads as "nothing was found". The answer now
+  says `failed` or `cancelled` with the `stop_reason`. A report that can't be fetched keeps its error (for example
+  `report_tampered`), and one without a findings list answers `invalid_report`. A finished job that found nothing is
+  still `ok`.
+
 ### Security
 
 - The gateway's MCP HTTP layer uses `hono` 4.13.27 and `@hono/node-server` 2.1.13 (were 4.13.13 and 1.19.17), which fixes

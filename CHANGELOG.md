@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Security
+
+- **The browser service applies the address policy to every connection.** The browser now reaches the network only
+  through a proxy inside its container. The proxy resolves each target once, refuses non-public addresses and connects
+  to the address it checked. CI tests this through the real browser.
+
 ## [1.1.0-rc.1] - 2026-12-22
 
 Release candidate for 1.1.0, deployed and measured live against the written criteria in

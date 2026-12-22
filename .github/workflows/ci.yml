@@ -77,7 +77,9 @@ jobs:
       - uses: actions/setup-python@v7
         with: { python-version: "3.12" }
       - name: Camoufox address policy (no browser needed)
-        run: python services/camoufox-reader/test_policy.py services/camoufox-reader/server.py
+        run: |
+          python services/camoufox-reader/test_policy.py services/camoufox-reader/server.py
+          python services/camoufox-reader/test_egress.py
       - name: NLI verdict logic (fake model)
         working-directory: services/nli-scorer
         run: python -m unittest test_nli_scorer
@@ -126,6 +128,11 @@ jobs:
           out=$(curl -s -m 120 -X POST http://127.0.0.1:8790/read -H 'Content-Type: application/json' -d '{"url":"https://example.com/","timeout_ms":30000}')
           echo "$out" | head -c 600; echo
           echo "$out" | grep -q 'Example Domain' || { docker logs reader | tail -40; exit 1; }
+          docker rm -f reader
+      # The address policy through the real browser: pages try to reach a private server in every way a page can.
+      - name: Camoufox reader keeps pages off private addresses
+        if: ${{ matrix.image == 'services/camoufox-reader' }}
+        run: docker run --rm --shm-size 512m -v "$PWD/services/camoufox-reader/test_browser_policy.py:/home/cf/test_browser_policy.py:ro" "ci-${{ strategy.job-index }}" python test_browser_policy.py server.py
 
   # Same matrix as release.yml, without pushing: proves every release image (incl. arm64) builds before a tag.
   # Runs on main only, since the arm64 builds are slow under emulation.

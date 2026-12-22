@@ -10,6 +10,11 @@ All notable changes to this project are documented here. The format follows
 
 - The public site's `/api/search` now returns `off_topic_dropped: { "<engine>": <count> }` when YaCy filters out off-topic results and omits it otherwise. `engines` is unchanged.
 
+### Changed
+
+- **The Camoufox reader runs Camoufox 0.5.9 (Firefox 158) and Playwright 1.62.0** (was 0.4.11, Firefox 135, and 1.52.0).
+  Mobile and tablet captures now name Firefox 158, the browser's real version, and CI checks that they match.
+
 ## [1.0.0] - 2026-12-18
 
 The first stable release. 1.0.0-rc.1 was deployed to https://serpvet.com and met all six written criteria live

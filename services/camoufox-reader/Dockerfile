@@ -13,7 +13,7 @@ RUN --mount=type=secret,id=github_token,uid=1000 sh -c '\
   if [ -s /run/secrets/github_token ]; then umask 077; printf "machine api.github.com login x-access-token password %s\n" "$(cat /run/secrets/github_token)" > "$HOME/.netrc"; fi; \
   for i in 1 2 3 4; do python -m camoufox fetch && ok=1 && break; sleep $((i * 15)); done; \
   rm -f "$HOME/.netrc"; [ "${ok:-0}" = 1 ]'
-COPY --chown=cf server.py /home/cf/server.py
+COPY --chown=cf server.py egress.py /home/cf/
 WORKDIR /home/cf
 EXPOSE 8790
 CMD ["python", "server.py"]

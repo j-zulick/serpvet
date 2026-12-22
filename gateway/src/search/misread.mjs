@@ -13,14 +13,18 @@ const stem = t => t.length > 5 ? t.slice(0, Math.max(4, t.length - 3)) : t.lengt
 // Engines correct spelling, so good rows hold the corrected word: "forcast" must fit "forecast". One edit for words of five
 // to seven letters, two for longer ones, and the first letter must match. Shorter words are too easy to confuse.
 const editsFor = t => t.length < 5 || /\d/.test(t) ? 0 : t.length < 8 ? 1 : 2;
+// Two swapped neighbours count as one edit ("recieve"). Words over 40 letters are not compared, which bounds the work.
 function near(a, b, max) {
-  if (a[0] !== b[0] || Math.abs(a.length - b.length) > max) return false;
-  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  if (a[0] !== b[0] || Math.abs(a.length - b.length) > max || a.length > 40) return false;
+  let before = null, prev = Array.from({ length: b.length + 1 }, (_, i) => i);
   for (let i = 1; i <= a.length; i++) {
     const cur = [i];
-    for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-    if (Math.min(...cur) > max) return false;
-    prev = cur;
+    for (let j = 1; j <= b.length; j++) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) cur[j] = Math.min(cur[j], before[j - 2] + 1);
+    }
+    if (Math.min(...cur) > max && Math.min(...prev) > max) return false;   // a swap reaches two rows back
+    before = prev; prev = cur;
   }
   return prev[b.length] <= max;
 }

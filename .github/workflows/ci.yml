@@ -126,6 +126,12 @@ jobs:
           out=$(curl -s -m 120 -X POST http://127.0.0.1:8790/read -H 'Content-Type: application/json' -d '{"url":"https://example.com/","timeout_ms":30000}')
           echo "$out" | head -c 600; echo
           echo "$out" | grep -q 'Example Domain' || { docker logs reader | tail -40; exit 1; }
+          # The address policy must hold on this browser build too: internal addresses return no content.
+          for u in http://127.0.0.1:8790/healthz http://169.254.169.254/latest/meta-data/ http://10.0.0.1/; do
+            out=$(curl -s -m 60 -X POST http://127.0.0.1:8790/read -H 'Content-Type: application/json' -d "{\"url\":\"$u\",\"timeout_ms\":10000}")
+            echo "$u -> $(echo "$out" | head -c 300)"
+            echo "$out" | grep -q 'blocked_url' || { docker logs reader | tail -40; exit 1; }
+          done
 
   # Same matrix as release.yml, without pushing: proves every release image (incl. arm64) builds before a tag.
   # Runs on main only, since the arm64 builds are slow under emulation.

@@ -100,8 +100,8 @@ async def _read(url, tmo, mx, ck=None, ua=None):
 # how the device was produced ("browser_emulation"); a physical phone is a different condition.
 DEVICES = {
     "desktop": None,
-    "mobile": {"user_agent": "Mozilla/5.0 (Android 14; Mobile; rv:135.0) Gecko/135.0 Firefox/135.0", "viewport": {"width": 412, "height": 915}},
-    "tablet": {"user_agent": "Mozilla/5.0 (Android 14; Tablet; rv:135.0) Gecko/135.0 Firefox/135.0", "viewport": {"width": 800, "height": 1280}},
+    "mobile": {"user_agent": "Mozilla/5.0 (Android 14; Mobile; rv:158.0) Gecko/158.0 Firefox/158.0", "viewport": {"width": 412, "height": 915}},
+    "tablet": {"user_agent": "Mozilla/5.0 (Android 14; Tablet; rv:158.0) Gecko/158.0 Firefox/158.0", "viewport": {"width": 800, "height": 1280}},
 }
 def device_context(device, ua=None):
     """Context options for a device. Unknown devices raise ValueError. A clearance user agent only applies to desktop,

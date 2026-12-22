@@ -126,6 +126,26 @@ jobs:
           out=$(curl -s -m 120 -X POST http://127.0.0.1:8790/read -H 'Content-Type: application/json' -d '{"url":"https://example.com/","timeout_ms":30000}')
           echo "$out" | head -c 600; echo
           echo "$out" | grep -q 'Example Domain' || { docker logs reader | tail -40; exit 1; }
+          # Mobile and tablet: the context options are accepted, and the user agent names the browser's real Firefox version.
+          docker exec -i reader python - <<'PY'
+          import ast, asyncio, re
+          from camoufox.async_api import AsyncCamoufox
+          tree = ast.parse(open("server.py").read())
+          devices = next(ast.literal_eval(n.value) for n in tree.body if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") == "DEVICES")
+          async def main():
+              async with AsyncCamoufox(headless="virtual", humanize=False, geoip=False, block_webrtc=True, i_know_what_im_doing=True) as b:
+                  major = b.version.split(".")[0]
+                  for name, d in devices.items():
+                      if d is None: continue
+                      ctx = await b.new_context(user_agent=d["user_agent"], viewport=d["viewport"])
+                      page = await ctx.new_page()
+                      ua, width = await page.evaluate("[navigator.userAgent, window.innerWidth]")
+                      print(name, major, ua, width)
+                      assert ua == d["user_agent"] and re.search(r"Firefox/(\d+)", ua).group(1) == major, "user agent and browser version differ"
+                      assert width == d["viewport"]["width"], "viewport not applied"
+                      await ctx.close()
+          asyncio.run(main())
+          PY
           # The address policy must hold on this browser build too: internal addresses return no content.
           for u in http://127.0.0.1:8790/healthz http://169.254.169.254/latest/meta-data/ http://10.0.0.1/; do
             out=$(curl -s -m 60 -X POST http://127.0.0.1:8790/read -H 'Content-Type: application/json' -d "{\"url\":\"$u\",\"timeout_ms\":10000}")

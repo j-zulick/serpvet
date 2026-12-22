@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Security
+
+- The gateway's MCP HTTP layer uses `hono` 4.13.27 and `@hono/node-server` 2.1.13 (were 4.13.13 and 1.19.17), which fixes
+  seven published advisories in those two packages. Lockfile only; no change to tools or responses.
+
 ## [1.0.1-rc.1] - 2026-12-22
 
 Release candidate for 1.0.1, deployed and measured live against the written criteria in

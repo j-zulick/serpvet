@@ -163,6 +163,39 @@ class OpsJobsTest(unittest.TestCase):
         self.assertEqual(P("check", ok), [])
         self.assertEqual(P("check", {**ok, "read": {"status": "http_403"}}), ["read: http_403"])
 
+    def test_the_quieter_failures_also_fail_the_run(self):
+        P = ops_jobs.problems
+        self.assertEqual(P("drift", {"rows": [{"query": "a", "capture": "ok"}], "changed": 1, "alert": "not_configured"}), ["1 changed, alert not_configured"])
+        self.assertEqual(P("drift", {"rows": [{"query": "a", "capture": "ok"}], "changed": 1, "alert": "sent_204"}), [])
+        self.assertEqual(P("auto", {"status": "ok", "problems": ["verify: http_403"]}), ["verify: http_403"])
+
+        class Job:   # research works, everything after it is refused
+            def call(self, tool, args, timeout=0):
+                return {"status": "ok", "job_id": "rj_x", "report_sha256": "0" * 64} if tool == "research" else {"status": "http_403", "error": True}
+
+            def save(self, *a):
+                pass
+        old = dict(ops_jobs.ENV)
+        try:
+            ops_jobs.ENV["QUESTION"] = "q"
+            self.assertEqual(ops_jobs.job_auto(Job())["problems"], ["markdown export: http_403", "JSON export: http_403"])
+        finally:
+            ops_jobs.ENV.clear(); ops_jobs.ENV.update(old)
+        p = self.run_job(JOB="import", IMPORT_PAGES="q one|||H4sIAAAA;;;no separator here", ALERT_WEBHOOK="")
+        self.assertEqual(p.returncode, 1, p.stdout)
+        self.assertIn("no separator here: invalid_item", p.stdout)
+
+    def test_run_gateway_counts_only_reports_from_jobs_that_did_not_fail(self):
+        import argparse
+        import run_gateway
+        report = {"summary": "s", "findings": [], "sources": []}
+        for i, (state, rep, want) in enumerate([("failed", report, 0), ("completed", report, 1), ("completed", None, 0)]):
+            out = os.path.join(self.d, "rg%d" % i); os.makedirs(out)
+            with open(os.path.join(out, "A1.json"), "w") as f:
+                json.dump({"report": rep, "_bench": {"id": "A1", "progress": {"state": state}}}, f)
+            self.assertEqual(run_gateway.normalize(argparse.Namespace(out=out)), want, state)
+            self.assertEqual(len(open(os.path.join(out, "results.jsonl")).readlines()), 1)
+
     def test_every_job_fails_when_the_gateway_refuses_everything(self):
         Fake.refuse = True
         qf = os.path.join(self.d, "q.txt"); open(qf, "w").write("one query\n")

@@ -59,7 +59,7 @@ def run(a):
 
 
 def normalize(a):
-    """Writes results.jsonl; returns how many questions got a report."""
+    """Writes results.jsonl; returns how many questions got a report from a job that did not fail."""
     from normalize import gateway_report
     reports = 0
     with open(os.path.join(a.out, "results.jsonl"), "w") as out:
@@ -68,11 +68,11 @@ def normalize(a):
                 continue
             d = json.load(open(os.path.join(a.out, fn)))
             b = d.get("_bench") or {}
-            if "report" not in d:
+            if not d.get("report"):
                 rec = {"system": "ours", "question_id": b.get("id"), "repeat": b.get("repeat", 1), "status": d.get("status", "failed"), "answer": "", "claims": []}
             else:
                 u = (b.get("progress") or {}).get("usage", {})
-                reports += 1
+                reports += (b.get("progress") or {}).get("state") not in ("failed", "cancelled")
                 rec = gateway_report(d["report"], question_id=b.get("id"), repeat=b.get("repeat", 1), wall_s=b.get("wall_seconds"),
                                      searches=u.get("searches"), pages_read=u.get("pages"))
             out.write(json.dumps(rec) + "\n")

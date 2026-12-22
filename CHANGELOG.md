@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.1.0-rc.2] - 2026-12-22
+
+Second release candidate for 1.1.0. It adds the changes below to 1.1.0-rc.1 and is measured against the same written
+criteria, plus one for the browser service, in [docs/release-evidence/1.1.0.md](docs/release-evidence/1.1.0.md).
+
 ### Fixed
 
 - **`research` no longer reports a failed answer as `ok`.** A job that failed (for example when no source could be

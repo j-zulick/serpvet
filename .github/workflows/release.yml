@@ -78,6 +78,8 @@ jobs:
           push-to-registry: true
 
   notes:
+    # Publish the release only after every image exists, so its notes never point at a missing image.
+    needs: images
     runs-on: ubuntu-latest
     permissions:
       contents: write

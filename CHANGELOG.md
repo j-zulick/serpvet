@@ -12,6 +12,9 @@ All notable changes to this project are documented here. The format follows
   have every call refused, and still exit 0, so a schedule showed them as fine. Each job now states what counts as
   success; anything else alerts and exits 1. `engines` exits 1 only when its alert was not delivered. `drift` no longer
   compares two older captures when today's capture failed.
+- **The browser service runs Camoufox 0.5.9 with Playwright 1.62.0.** This version installs one fixed browser build
+  (Firefox 158); the earlier one took the newest build at image time. Mobile and tablet captures now send the user
+  agent of that same Firefox version, and CI checks that they match.
 
 ## [1.1.0] - 2026-12-22
 
@@ -61,12 +64,6 @@ criteria, plus one for the browser service, in [docs/release-evidence/1.1.0.md](
 - **The browser service applies the address policy to every connection.** The browser now reaches the network only
   through a proxy inside its container. The proxy resolves each target once, refuses non-public addresses and connects
   to the address it checked. CI tests this through the real browser.
-
-### Changed
-
-- **The browser service runs Camoufox 0.5.9 with Playwright 1.62.0.** This version installs one fixed browser build
-  (Firefox 158); the earlier one took the newest build at image time. Mobile and tablet captures now send the user
-  agent of that same Firefox version, and CI checks that they match.
 
 ## [1.1.0-rc.1] - 2026-12-22
 

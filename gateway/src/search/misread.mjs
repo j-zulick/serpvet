@@ -10,6 +10,20 @@ const withoutExcluded = q => q.replace(/(^|\s)-(?:"[^"]*"|\S+)/g, ' ');
 // Languages written without spaces between words can't be split into words here.
 const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
 const stem = t => t.length > 5 ? t.slice(0, Math.max(4, t.length - 3)) : t.length > 4 ? t.slice(0, 4) : t;
+// Engines correct spelling, so good rows hold the corrected word: "forcast" must fit "forecast". One edit for words of five
+// to seven letters, two for longer ones, and the first letter must match. Shorter words are too easy to confuse.
+const editsFor = t => t.length < 5 || /\d/.test(t) ? 0 : t.length < 8 ? 1 : 2;
+function near(a, b, max) {
+  if (a[0] !== b[0] || Math.abs(a.length - b.length) > max) return false;
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    if (Math.min(...cur) > max) return false;
+    prev = cur;
+  }
+  return prev[b.length] <= max;
+}
 const safeDecode = u => { try { return decodeURIComponent(String(u)); } catch { return String(u); } };
 
 // Pure. An engine is judged only on rows with enough text (a snippet, or a title of three or more words), and only when it
@@ -24,7 +38,10 @@ export function dropMisreadEngines(items, query, fallbackEngine = 'unknown') {
   const fits = x => {
     const hay = fold(`${x.title || ''} ${x.snippet || x.content || ''} ${safeDecode(x.url)}`), joined = hay.replace(/[\s-]+/g, '');
     // a model number may be written apart: "rtx5090" and "RTX 5090"
-    return stems.filter(s => hay.includes(s) || (/\d/.test(s) && joined.includes(s))).length >= need;
+    const exact = stems.map(s => hay.includes(s) || (/\d/.test(s) && joined.includes(s)));
+    if (exact.filter(Boolean).length >= need) return true;
+    const words = [...new Set(hay.split(/[^\p{L}\p{N}]+/u))].slice(0, 200);
+    return terms.filter((t, i) => exact[i] || (editsFor(t) && words.some(w => near(t, w, editsFor(t))))).length >= need;
   };
   const enginesOf = x => Array.isArray(x.engines) && x.engines.length ? x.engines : [x.engine || fallbackEngine];
   const by = new Map();

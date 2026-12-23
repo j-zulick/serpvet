@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.1.2-rc.1] - 2026-12-23
+
+First release candidate for 1.1.2. It is measured against written criteria and a baseline from 1.1.1 in
+[docs/release-evidence/1.1.2.md](docs/release-evidence/1.1.2.md).
+
 ### Fixed
 
 - **A search no longer comes back empty while another engine could answer it.** One unreadable page from Yahoo paused it for

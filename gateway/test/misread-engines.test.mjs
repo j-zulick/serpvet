@@ -30,6 +30,14 @@ test('a row found by several engines goes only when all of them misread the quer
   assert.equal(dropMisreadEngines([...misread('bing'), ...misread('yahoo'), row(['bing', 'yahoo'], 'Best Shop', 'https://shared.example/')], Q).items.length, 0);
 });
 
+test('fewer than three rows are judged only against engines that did answer the query', () => {
+  const others = [good('yahoo'), good('yahoo'), good('yahoo')];
+  assert.deepEqual(dropMisreadEngines([...misread('bing', 2), ...others], Q).items.map(x => x.engines[0]), ['yahoo', 'yahoo', 'yahoo']);
+  assert.equal(dropMisreadEngines([...misread('bing', 2), good('yahoo')], Q).dropped, 0);
+  assert.equal(dropMisreadEngines([...misread('bing', 1), good('bing'), ...others], Q).dropped, 0);
+  assert.equal(dropMisreadEngines(misread('bing', 1), Q, 'bing', { minRows: 1 }).items.length, 0);
+});
+
 test('an engine whose rows mostly fit keeps the ones that say it in other words', () => {
   const q = 'symptoms of low iron', fit = i => row(['bing'], 'Iron deficiency symptoms', `https://health-${i}.example/`), other = i => row(['bing'], 'Seven signs of iron deficiency', `https://signs-${i}.example/`);
   assert.equal(dropMisreadEngines([fit(1), fit(2), other(1)], q).dropped, 0);

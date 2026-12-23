@@ -186,13 +186,20 @@ engine entry. A result with too little text to judge (no snippet and a title und
 word of the query in its title or link, short names like "Go" included.
 
 An open engine sometimes answers one word of a query instead of the query. Each result is judged on its own: it fits when
-it holds two of the content words. When an engine returns three or more results and most of them miss, the ones that miss
-are left out and counted the same way, as `off_topic_dropped:N` on the `searxng` entry (or on the engine's own entry when
+it holds two of the content words (one, when the query has only two). When an engine returns three or more results and
+most of them miss, the ones that miss are left out and counted the same way, as `off_topic_dropped:N` on the `searxng` entry (or on the engine's own entry when
 it was named). If nothing is left, the entry's status is `answered_another_query` and its state `failed`. When at least
 half of an engine's results fit, all of them stay, because a miss is then usually the same thing in other words. Words excluded with
 `-` don't count, accents and small spelling mistakes don't matter, and one-word queries and languages written without
 spaces are not judged. It can still leave out good results written in another language than the query. This covers the engine registry (the public
 site, `serp`, and `search` with engines, a device, a lens or rules), not the default `search` route.
+
+When that leaves fewer than three results on the `searxng` entry, the engines in `RESEARCH_ENGINES` that gave no answer to
+this search are asked one at a time until one has a result that fits. An engine paused after an unreadable page or a
+timeout on another search can be asked too, with a growing wait between retries (5 seconds to 5 minutes); one that refused
+the server (rate limit, CAPTCHA, access denied) waits out its pause. Google, the browser service and paid APIs are never
+used for this, and an engine named on its own is not replaced by another. In the first answer, an engine with one or
+two results is judged only when other engines have three or more that fit.
 
 ## Open engines, tested from the server
 

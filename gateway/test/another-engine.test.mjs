@@ -35,6 +35,13 @@ test('one unreadable answer from an engine does not empty the searches after it'
   assert.equal(s.until('yahoo'), 0, 'it answered, so the pause is over');
 });
 
+test('repeating a search while the misread answer is still saved asks only the engine that can help', async t => {
+  const s = setup(t, { yahoo: fails('parsing error') });
+  assert.equal((await s.run(Q[0])).items.length, 0);
+  s.set({ yahoo: () => ({ results: right }) }); s.advance(11_000); s.asked.length = 0;
+  assert.deepEqual(enginesOf(await s.run(Q[0])), ['yahoo']); assert.deepEqual(s.asked, ['yahoo']);
+});
+
 test('an engine that refused this server is left alone', async t => {
   const s = setup(t, { yahoo: fails('Suspended: too many requests') });
   await s.run(Q[0]); const n = s.asked.filter(x => x === 'yahoo').length;

@@ -35,8 +35,9 @@ const safeDecode = u => { try { return decodeURIComponent(String(u)); } catch { 
 // Its rows that miss go and its rows that fit stay; when none fits, everything it returned goes. An engine whose rows mostly
 // fit understood the query, so a row of its that misses is kept: it is usually the same thing in other words ("signs of iron
 // deficiency" for "symptoms of low iron"). A row several engines found goes only when all of them misread the query.
-// Queries with under two content words are not judged.
-export function dropMisreadEngines(items, query, fallbackEngine = 'unknown') {
+// An engine with fewer than three such rows is judged only against the others: when they have three or more fitting rows
+// and none of its own fits, its rows go. Queries with under two content words are not judged.
+export function dropMisreadEngines(items, query, fallbackEngine = 'unknown', { minRows = 3 } = {}) {
   const none = { items, dropped: 0, engines: [] };
   if (UNSPACED.test(String(query))) return none;
   const terms = queryTerms(withoutExcluded(fold(query)));
@@ -52,13 +53,15 @@ export function dropMisreadEngines(items, query, fallbackEngine = 'unknown') {
   };
   const enginesOf = x => Array.isArray(x.engines) && x.engines.length ? x.engines : [x.engine || fallbackEngine];
   const by = new Map(), missed = new Set();
+  let judged = 0;
   for (const x of items) {
     if (!(x.snippet || x.content) && String(x.title || '').split(/\s+/).filter(Boolean).length < 3) continue;
     const fit = fits(x);
-    if (!fit) missed.add(x);
+    judged++; if (!fit) missed.add(x);
     for (const e of enginesOf(x)) { const c = by.get(e) || { rows: 0, fit: 0 }; c.rows++; if (fit) c.fit++; by.set(e, c); }
   }
-  const misread = new Map([...by].filter(([, c]) => c.rows >= 3 && c.fit * 2 < c.rows));
+  const fitting = judged - missed.size;
+  const misread = new Map([...by].filter(([, c]) => c.rows >= minRows ? c.fit * 2 < c.rows : !c.fit && fitting >= 3));
   if (!misread.size) return none;
   const goes = (x, e) => misread.has(e) && (missed.has(x) || !misread.get(e).fit);
   const kept = items.filter(x => !enginesOf(x).every(e => goes(x, e)));

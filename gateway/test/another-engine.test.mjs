@@ -28,8 +28,9 @@ const enginesOf = r => [...new Set(r.items.flatMap(x => x.engines))];
 test('one unreadable answer from an engine does not empty the searches after it', async t => {
   const s = setup(t, { yahoo: fails('parsing error') });
   const first = await s.run(Q[0]);
-  assert.deepEqual([first.status, first.items.length], ['answered_another_query', 0], 'nothing else to show: yahoo failed twice');
-  s.set({ yahoo: () => ({ results: right }) }); s.advance(11_000);   // yahoo is still paused for the rest of the minute
+  assert.deepEqual([first.status, first.items.length], ['answered_another_query', 0], 'nothing else to show: yahoo failed on this very search');
+  assert.equal(s.asked.filter(x => x === 'yahoo').length, 1, 'and is not asked again for it');
+  s.set({ yahoo: () => ({ results: right }) }); s.advance(5_000);   // yahoo is still paused for the rest of the minute
   const next = await s.run(Q[1]);
   assert.deepEqual([next.items.length, enginesOf(next), next.reason], [7, ['yahoo'], 'off_topic_dropped:10']);
   assert.equal(s.until('yahoo'), 0, 'it answered, so the pause is over');
@@ -50,20 +51,36 @@ test('an engine that refused this server is left alone', async t => {
   assert.equal(s.asked.filter(x => x === 'brave').length, 1);
 });
 
-test('a failed retry does not lengthen the pause, and retries are at least ten seconds apart', async t => {
-  const s = setup(t, { yahoo: fails('parsing error') });
-  await s.run(Q[0]); const until = s.until('yahoo'), count = () => s.asked.filter(x => x === 'yahoo').length;
-  assert.equal(count(), 2);
-  s.advance(5_000); await s.run(Q[1]); assert.equal(count(), 2, 'too soon');
-  s.advance(6_000); await s.run(Q[2]); assert.equal(count(), 3);
+test('a failed retry does not lengthen the pause, and each one doubles the wait for the next', async t => {
+  const s = setup(t, { yahoo: fails('parsing error') }), count = () => s.asked.filter(x => x === 'yahoo').length;
+  await s.run(Q[0]); const until = s.until('yahoo'); assert.equal(count(), 1);
+  const at = async (ms, i, n, why) => { s.advance(ms); await s.run(Q[i % 4] + ' ' + i); assert.equal(count(), n, why); };
+  await at(1_000, 1, 2, 'first retry'); await at(3_000, 2, 2, 'too soon'); await at(3_000, 3, 3, '5 s after the first');
+  await at(6_000, 4, 3, 'too soon'); await at(5_000, 5, 4, '10 s after the second');
   assert.equal(s.until('yahoo'), until);
-  s.set({ yahoo: fails('access denied') }); s.advance(11_000); await s.run(Q[3]);
-  assert.equal(count(), 4); assert.ok(s.until('yahoo') > until, 'a refusal starts a real pause');
+  s.set({ yahoo: fails('access denied') }); await at(21_000, 6, 5, '20 s after the third');
+  assert.ok(s.until('yahoo') > until, 'a refusal starts a real pause');
+});
+
+// Rows that share "best" and "boots" with the query: enough for the router to stop at two engines, not enough to fit.
+const shops = e => () => ({ results: wrong.map(x => ({ ...x, title: 'Best boots shop, official store', engines: [e] })) });
+
+test('an engine that answered with nothing is not asked again, neither at once nor when the search is repeated', async t => {
+  const none = () => ({ results: [] }), s = setup(t, { brave: none, yahoo: none });
+  for (let i = 0; i < 4; i++) await s.run(Q[0]);
+  assert.deepEqual([...s.asked].sort(), ['bing', 'brave', 'yahoo']);
+  const x = setup(t, { brave: shops('brave'), bing: shops('bing'), yahoo: none });   // yahoo is asked only as the extra engine
+  for (let i = 0; i < 4; i++) await x.run(Q[0]);
+  assert.deepEqual(x.asked, ['brave', 'bing', 'yahoo']);
+});
+
+test('one or two off-topic rows from the extra engine are not shown', async t => {
+  const s = setup(t, { brave: shops('brave'), bing: shops('bing'), yahoo: () => ({ results: [{ ...wrong[0], url: 'https://other.example/', engines: ['yahoo'] }] }) });
+  const r = await s.run(Q[0]);
+  assert.deepEqual([r.items.length, r.status], [0, 'answered_another_query']);
 });
 
 test('an engine the router had not asked is asked, and the Google engine never is', async t => {
-  // "best" and "boots" are enough for the router to stop at two engines, but not for a result to fit.
-  const shops = e => () => ({ results: wrong.map(x => ({ ...x, title: 'Best boots shop, official store', engines: [e] })) });
   const s = setup(t, { brave: shops('brave'), bing: shops('bing'), 'google cse': () => ({ results: right.map(x => ({ ...x, engines: ['google cse'] })) }) }, { engines: ['brave', 'bing', 'google cse', 'yahoo'] });
   const r = await s.run(Q[0]);
   assert.deepEqual(s.asked, ['brave', 'bing', 'yahoo']);

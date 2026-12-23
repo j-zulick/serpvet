@@ -10,9 +10,12 @@ All notable changes to this project are documented here. The format follows
 
 - **A search no longer comes back empty while another engine could answer it.** One unreadable page from Yahoo paused it for
   a minute, and every search that Bing misread in that minute was empty. When the off-topic filter leaves fewer than three
-  results, the other configured open engines are now asked one at a time, including one that is only paused after a bad
-  answer (at most every ten seconds). An engine that refused the server (rate limit, CAPTCHA) is still left alone, and
-  Google, the browser service and paid APIs are never used for this.
+  results, the configured open engines it has no answer from are now asked one at a time, including one that is only paused
+  after a bad answer to another search. An engine that refused the server (rate limit, CAPTCHA) is still left alone, and
+  Google, the browser service and paid APIs are never used for this. One or two off-topic rows from an engine also go when
+  other engines have three or more that fit.
+- **A timeout or an unreadable page no longer counts as a refusal.** When SearXNG reported one as "Suspended: timeout", the
+  gateway paused that engine for 15 minutes instead of one.
 - **One good result no longer keeps an engine's bad ones.** "trail running shoes for wide feet" showed five Bing pages
   about the word "trail" because one Bing result fitted. When most of an engine's results miss the query, those are now
   left out one by one and the fitting ones stay. When at least half fit, all stay, so a good result in other words isn't lost.

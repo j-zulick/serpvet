@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **A YaCy page with only a short title must match the search.** A page titled just "n8n" could rank first for "best way
+  to clean cast iron skillet", because a result with no snippet and a title under three words was always kept. It now
+  needs one of the query's words in its title or address.
+
 ## [1.1.1] - 2026-12-22
 
 Fixes, stricter exit codes for ops jobs and a browser update. 1.1.1-rc.1 was deployed to https://serpvet.com and measured

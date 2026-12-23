@@ -85,7 +85,8 @@ export function queryTerms(query) {
 
 // Pure: YaCy's own index ranks loosely, so a result is kept only when its title, snippet or URL holds at least half of
 // the query's content words (a word matches by its first 4+ letters, so "shoe" finds "shoes"). Queries with no content
-// words keep everything, and so do items with too little text to judge (no snippet and a title under 3 words).
+// words keep everything. An item with too little text to judge (no snippet and a title under 3 words) needs only one of
+// the words in its title or URL: "PEP 779" stays for a question about PEPs, a page titled just "n8n" goes for one about skillets.
 // Returns the kept items, re-ranked, and how many were dropped.
 export function yacyOnTopic(items, query) {
   const terms = queryTerms(query);
@@ -93,9 +94,9 @@ export function yacyOnTopic(items, query) {
   const need = Math.max(1, Math.ceil(terms.length / 2));
   const stems = terms.map(t => t.length > 5 ? t.slice(0, Math.max(4, t.length - 3)) : t.length > 4 ? t.slice(0, 4) : t);
   const kept = items.filter(x => {
-    if (!x.snippet && String(x.title || '').split(/\s+/).filter(Boolean).length < 3) return true;
+    const short = !x.snippet && String(x.title || '').split(/\s+/).filter(Boolean).length < 3;
     const hay = `${x.title || ''} ${x.snippet || ''} ${decodeURIComponentSafe(x.url)}`.toLowerCase();
-    return stems.filter(st => hay.includes(st)).length >= need;
+    return stems.filter(st => hay.includes(st)).length >= (short ? 1 : need);
   });
   return { items: kept.map((x, i) => ({ ...x, rank: i + 1 })), dropped: items.length - kept.length };
 }

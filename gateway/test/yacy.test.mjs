@@ -47,7 +47,7 @@ test('provider: answers the Digest challenge, asks the local index only, never e
   };
   const p = yacyProvider({ policy: { endpoint: 'http://yacy.internal:8090', user: 'admin', password: 's3cret', timeoutMs: 5000 }, fetchImpl });
   assert.equal(p.kind, 'free'); assert.equal(p.name, 'yacy');
-  const r = await p.run({ query: 'free threaded python', num: 5 });
+  const r = await p.run({ query: 'pep 779 free threaded python', num: 5 });
   assert.equal(r.status, 'ok'); assert.equal(r.items[0].url, 'https://peps.example/pep-0779/');
   assert.equal(calls.length, 2);
   const u = new URL(calls[0].url);
@@ -70,14 +70,14 @@ test('provider: a rejected login stops further calls; a non-Digest challenge is 
   assert.equal((await down.run({ query: 'q' })).status, 'transport_error');
 });
 
-test('off-topic filter: keeps results holding half the query words, drops the rest, keeps what it cannot judge', async () => {
+test('off-topic filter: keeps results holding half the query words, drops the rest', async () => {
   const { queryTerms, yacyOnTopic } = await import('../src/search/yacy.mjs');
   assert.deepEqual(queryTerms('best running shoes for flat feet'), ['running', 'shoes', 'flat', 'feet']);
   assert.deepEqual(queryTerms('site:example.com the'), []);
   const items = [
     { url: 'https://docs.example/python/library/os.html', title: 'os — Miscellaneous operating system interfaces', snippet: 'This module provides a portable way of using operating system dependent functionality.', rank: 1 },
     { url: 'https://shoes.example/flat-feet', title: 'Running shoe guide', snippet: 'Stability picks for flat arches.', rank: 2 },
-    { url: 'https://example.org/x', title: 'PEP 779', snippet: null, rank: 3 },
+    { url: 'https://example.org/x', title: 'Flat arches', snippet: null, rank: 3 },
     { url: 'https://example.org/feet', title: 'Caring for your feet', snippet: 'Stretches and footwear tips for runners with flat feet.', rank: 4 },
   ];
   const r = yacyOnTopic(items, 'best running shoes for flat feet');
@@ -88,4 +88,16 @@ test('off-topic filter: keeps results holding half the query words, drops the re
   const p = yacyProvider({ policy: { endpoint: 'http://yacy.internal:8090', user: 'admin', password: 's3cret', timeoutMs: 5000 }, fetchImpl });
   const out = await p.run({ query: 'best running shoes for flat feet', num: 10 });
   assert.equal(out.items.length, 3); assert.equal(out.reason, 'off_topic_dropped:1');
+});
+
+test('off-topic filter: a page with only a short title needs one of the query words in its title or address', async () => {
+  const { yacyOnTopic } = await import('../src/search/yacy.mjs');
+  const bare = (title, url) => ({ url, title, snippet: null, rank: 1 });
+  const kept = (item, query) => yacyOnTopic([item], query).items.length;
+  assert.equal(kept(bare('n8n', 'https://learn.example/'), 'best way to clean cast iron skillet'), 0, 'an unrelated one-word title ranked first');
+  assert.equal(kept(bare('n8n', 'https://learn.example/'), 'n8n alternatives open source'), 1);
+  assert.equal(kept(bare('PEP 779', 'https://peps.example/pep-0779/'), 'pep 779 free threading status'), 1);
+  assert.equal(kept(bare('Home', 'https://skillets.example/'), 'best way to clean cast iron skillet'), 1, 'the address counts');
+  assert.equal(kept(bare(null, 'https://learn.example/'), 'best way to clean cast iron skillet'), 0, 'no title, no snippet, no word in the address');
+  assert.equal(kept(bare('n8n', 'https://learn.example/'), 'the best of the best'), 1, 'nothing to judge by');
 });

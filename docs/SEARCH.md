@@ -182,12 +182,14 @@ with its header in the answer, instead of being read as a list of keywords; the 
 
 From the server, YaCy (your own index) ranks loosely, so its results are kept only when their title, snippet or link
 holds at least half of the query's content words; the number dropped is reported as `off_topic_dropped:N` on YaCy's
-engine entry. A result with too little text to judge (no snippet and a title under three words) is kept.
+engine entry. A result with too little text to judge (no snippet and a title under three words) needs one whole
+word of the query in its title or link, short names like "Go" included.
 
-An open engine sometimes answers one word of a query instead of the query. When an engine returns three or more results
-and none holds two of the content words, all of its results are left out and counted the same way, as
-`off_topic_dropped:N` on the `searxng` entry (or on the engine's own entry when it was named). If nothing is left, the
-entry's status is `answered_another_query` and its state `failed`. One fitting result keeps them all. Words excluded with
+An open engine sometimes answers one word of a query instead of the query. Each result is judged on its own: it fits when
+it holds two of the content words. When an engine returns three or more results and most of them miss, the ones that miss
+are left out and counted the same way, as `off_topic_dropped:N` on the `searxng` entry (or on the engine's own entry when
+it was named). If nothing is left, the entry's status is `answered_another_query` and its state `failed`. When at least
+half of an engine's results fit, all of them stay, because a miss is then usually the same thing in other words. Words excluded with
 `-` don't count, accents and small spelling mistakes don't matter, and one-word queries and languages written without
 spaces are not judged. It can still leave out good results written in another language than the query. This covers the engine registry (the public
 site, `serp`, and `search` with engines, a device, a lens or rules), not the default `search` route.

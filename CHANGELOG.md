@@ -6,6 +6,25 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.1.2-rc.2] - 2026-12-23
+
+Second release candidate for 1.1.2: 1.1.2-rc.1 plus the two changes below. The criteria in
+[docs/release-evidence/1.1.2.md](docs/release-evidence/1.1.2.md) are measured on this one.
+
+### Changed
+
+- **The page guard in the Komodo stack runs PageVet 1.1.3** (was 1.1.2; `required` and policy `high` unchanged). An
+  "example" label in front of a live instruction in visible text no longer lowers that finding from medium to low.
+
+### Security
+
+- **The page reader no longer installs old HTML parser packages.** `node-html-markdown` pinned `node-html-parser` 6, which
+  brought in `domutils` 3.2.2 and `css-what` 6.2.2, both named in published advisories. An override gives it the
+  `node-html-parser` 9.0.22 the gateway already used. Ordinary pages convert to the same
+  Markdown as before, with one fix: a link with a bare `&`, such as `?cat=5&region=us`, keeps its address instead of
+  turning into `?cat=5®ion=us`. The content hash of a page with such links changes once, so a tracked page can show as
+  changed on its next run. Some malformed HTML also converts differently.
+
 ## [1.1.2-rc.1] - 2026-12-23
 
 First release candidate for 1.1.2. It is measured against written criteria and a baseline from 1.1.1 in

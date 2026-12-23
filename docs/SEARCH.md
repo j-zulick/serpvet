@@ -192,6 +192,12 @@ entry's status is `answered_another_query` and its state `failed`. One fitting r
 spaces are not judged. It can still leave out good results written in another language than the query. This covers the engine registry (the public
 site, `serp`, and `search` with engines, a device, a lens or rules), not the default `search` route.
 
+When that leaves fewer than three results on the `searxng` entry, the other engines in `RESEARCH_ENGINES` that haven't
+answered are asked one at a time until one has results that fit. An engine paused after one unreadable page or a timeout
+is asked again too, at most every ten seconds; one that refused the server (rate limit, CAPTCHA, access denied) waits out
+its pause. Google, the browser service and paid APIs are never used for this, and an engine named on its own is not
+replaced by another.
+
 ## Open engines, tested from the server
 
 The open engines run through SearXNG. Tested on 30 November 2026 from the live server (a datacenter address), two

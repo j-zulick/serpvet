@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **A search no longer comes back empty while another engine could answer it.** One unreadable page from Yahoo paused it for
+  a minute, and every search that Bing misread in that minute was empty. When the off-topic filter leaves fewer than three
+  results, the other configured open engines are now asked one at a time, including one that is only paused after a bad
+  answer (at most every ten seconds). An engine that refused the server (rate limit, CAPTCHA) is still left alone, and
+  Google, the browser service and paid APIs are never used for this.
+
 ## [1.1.1] - 2026-12-22
 
 Fixes, stricter exit codes for ops jobs and a browser update. 1.1.1-rc.1 was deployed to https://serpvet.com and measured

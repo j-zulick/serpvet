@@ -7,6 +7,11 @@ import {IndependentProvider} from './independent-provider.mjs';
 import {routeQuery, queryKind, fuseResults, topicMatch, needsExpansion, ROUTING_VERSION} from './query-routing.mjs';
 import { cleanUrl } from './google-results.mjs';
 
+const RETRY_EVERY_MS = 10000;
+// Did the engine refuse this server (CAPTCHA, rate limit, access denied)? SearXNG also reports its own short pause after a
+// timeout or an unreadable page as "Suspended: timeout": that is not a refusal. An unknown suspension counts as one.
+const BRIEF = /time.?out|parsing|network|connection|protocol|crash|unexpected/i;
+export const engineRefused = reason => /CAPTCHA|429|too.many|access.denied/i.test(reason) || (/suspend/i.test(reason) && !BRIEF.test(reason));
 export const searchSchema = z.object({
   query: z.string().trim().min(2).max(2000),
   engines: z.array(z.string().min(1).max(60)).min(1).max(4).optional(),
@@ -78,15 +83,29 @@ export class SearchService {
   status() {
     return { routing: {enabled:this.routingEnabled,version:ROUTING_VERSION,allowed_engines:[...new Set([...this.engines,'duckduckgo'])],max_automatic_engine_requests:3,model_calls:0}, independent_fallback:this.independent?.status() || {enabled:false}, html_fallback: this.html ? this.html.status() : { enabled: false }, engines: this.db.prepare('SELECT name,failures,until FROM engines').all().map(x=>({ ...x, cooldown_until: x.until ? new Date(x.until).toISOString() : null })), pending_requests: this.queued, scope: 'gateway traffic only; existing monitoring is independent' };
   }
-  failure(name, reason) {
+  // Pauses come in two kinds: refused (CAPTCHA, rate limit, access denied), which must be waited out, and one bad answer
+  // (a page SearXNG couldn't read, a timeout), which the next request often doesn't repeat.
+  meta(k) { return this.db.prepare('SELECT value FROM metadata WHERE k=?').get(k)?.value || 0; }
+  setMeta(k, v) { this.db.prepare('INSERT OR REPLACE INTO metadata VALUES (?,?)').run(k, v); }
+  // A caller with nothing else to show may ask a paused engine once more, at most every 10 seconds, never a refused one.
+  mayRetry(name) {
+    if (!this.meta('brief:' + name) || this.meta('retried:' + name) > this.now() - RETRY_EVERY_MS) return false;
+    this.setMeta('retried:' + name, this.now());
+    return true;
+  }
+  failure(name, reason, { retried = null } = {}) {
+    const refused = engineRefused(reason);
+    this.setMeta('brief:' + name, refused ? 0 : 1);
+    if (retried && !refused) return new Date(retried.until).toISOString();   // a failed retry leaves the pause as it was
     const old = this.db.prepare('SELECT failures FROM engines WHERE name=?').get(name)?.failures || 0;
     const failures = Math.min(old + 1, 10);
-    const base = /CAPTCHA|suspend|429|too.many|access.denied/i.test(reason) ? 900000 : 60000;
+    const base = refused ? 900000 : 60000;
     const until = this.now() + Math.min(21600000, base * 2 ** (failures - 1));
     this.db.prepare('INSERT OR REPLACE INTO engines VALUES (?,?,?)').run(name, failures, until);
     return new Date(until).toISOString();
   }
-  search(input, clientID = 'local', signal) {
+  // retryPaused: an engine paused after one bad answer may be asked again (see mayRetry); refusals still wait.
+  search(input, clientID = 'local', signal, { retryPaused = false } = {}) {
     const args = searchSchema.parse(input);
     const sites = allowedSite(args.query);
     const engines = [...new Set(args.engines || this.engines)];
@@ -98,13 +117,13 @@ export class SearchService {
     if (this.pending.has(key)) return this.pending.get(key);
     if (this.queued >= 8) return Promise.resolve({ status: 'busy', results: [], retry_after_seconds: 30 });
     this.queued++;
-    const task = this.queue.then(() => this.run(args, engines, sites, key, signal));
+    const task = this.queue.then(() => this.run(args, engines, sites, key, signal, retryPaused));
     this.queue = task.catch(() => {});
     this.pending.set(key, task);
     task.finally(() => { this.pending.delete(key); this.queued--; }).catch(()=>{});
     return task;
   }
-  async run(args, engines, sites, key, signal) {
+  async run(args, engines, sites, key, signal, retryPaused = false) {
     let config;
     try{config=await this.capabilities();}
     catch(error){
@@ -137,7 +156,8 @@ export class SearchService {
     for (const [engineIndex,name] of engines.entries()) {
       if(routing?.mode==='automatic' && engineIndex>=routing.initial.length && !needsExpansion(rankedEntries,args,attempts))break;
       const state = this.db.prepare('SELECT * FROM engines WHERE name=?').get(name);
-      if (state?.until > this.now()) { attempts.push({ engine: name, status: 'cooldown', retry_at: new Date(state.until).toISOString() }); continue; }
+      const retried = state?.until > this.now() && retryPaused && this.mayRetry(name) ? state : null;
+      if (state?.until > this.now() && !retried) { attempts.push({ engine: name, status: 'cooldown', retry_at: new Date(state.until).toISOString() }); continue; }
       const last = this.db.prepare("SELECT value FROM metadata WHERE k='last_search'").get()?.value || 0;
       const delay = Math.max(0, last + this.intervalMs - this.now());
       if (delay) await new Promise(resolve => setTimeout(resolve, delay));
@@ -168,7 +188,7 @@ export class SearchService {
       } catch (e) {
         if(this.routingEnabled)this.observe(name,queryKind(args),false,0);
         const reason = /^(upstream_http_\d+|upstream_response_too_large|invalid_search_response)$/.test(e.message) ? e.message : /captcha/i.test(e.message) ? 'upstream_captcha' : /too.many|suspend|429/i.test(e.message) ? 'upstream_rate_limited' : /access.denied/i.test(e.message) ? 'upstream_access_denied' : 'upstream_unavailable';
-        attempts.push({ engine: name, status: 'failed', reason, retry_at: this.failure(name, e.message) });
+        attempts.push({ engine: name, status: 'failed', reason, retry_at: this.failure(name, e.message, { retried }) });
       }
     }
     const out = { status: results.size ? (attempts.every(a => a.status === 'ok') ? 'ok' : 'partial') : 'degraded', query: args.query, results: this.routingEnabled ? fuseResults(rankedEntries,args.query,{limit:args.num_results,siteRestricted:sites.length>0}) : [...results.values()].slice(0, args.num_results), attempts, checked_at: new Date(this.now()).toISOString(), cache_hit: false, limitations: ['Public upstream engine availability varies.', 'Site restrictions are validated against returned URL hosts; general semantic relevance still requires source review.', 'Cached search results are not fresh page fetches.'] };

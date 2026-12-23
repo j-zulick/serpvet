@@ -3,17 +3,43 @@
 import { ddgRegion } from '../engine-router.mjs';
 import { dropMisreadEngines } from './misread.mjs';
 
+// When the off-topic filter leaves fewer than this many results, another configured open engine is asked.
+const ENOUGH = 3;
+
 const SAFE = { moderate: '1', strict: '2', off: '0' };
+
+// The configured open engines that haven't answered this search yet (not asked, or paused after one bad answer), one at a
+// time, until one has results that fit. Only engines in RESEARCH_ENGINES, through SearXNG: never Google, the browser
+// service or a paid API, so this is safe for open-only clients too.
+async function askAnother(searchService, args, first, clientID, signal) {
+  const answered = new Set([...(first?.attempts || []).filter(a => a.status === 'ok').map(a => a.engine), ...(first?.results || []).flatMap(x => x.engines || [])]);
+  let dropped = 0;
+  for (const name of Array.isArray(searchService.engines) ? searchService.engines : []) {
+    if (answered.has(name) || ['google', 'google cse', 'duckduckgo'].includes(name)) continue;
+    if (signal?.aborted) break;
+    let r; try { r = await searchService.search({ ...args, engines: [name] }, clientID, signal, { retryPaused: true }); } catch { continue; }
+    const judged = dropMisreadEngines(Array.isArray(r?.results) ? r.results : [], args.query, name);
+    dropped += judged.dropped;
+    if (judged.items.length) return { items: judged.items, dropped };
+  }
+  return { items: [], dropped };
+}
 
 export function createProviders({ searchService = null, google = null, ddg = null } = {}) {
   const list = [];
   if (searchService) list.push({
     name: 'searxng', kind: 'free',
     async run(req, { signal, clientID }) {
-      const r = await searchService.search({ query: req.query, language: req.language || 'en', safesearch: SAFE[req.safe || 'moderate'],
+      const args = { query: req.query, language: req.language || 'en', safesearch: SAFE[req.safe || 'moderate'],
         pageno: req.page || 1, num_results: Math.min(20, (req.num || 10) * 2),
-        ...(req.time_range ? { time_range: req.time_range === 'week' ? 'month' : req.time_range } : {}) }, clientID, signal);
-      const { items, dropped } = dropMisreadEngines(Array.isArray(r?.results) ? r.results : [], req.query, 'searxng');
+        ...(req.time_range ? { time_range: req.time_range === 'week' ? 'month' : req.time_range } : {}) };
+      const r = await searchService.search(args, clientID, signal);
+      let { items, dropped } = dropMisreadEngines(Array.isArray(r?.results) ? r.results : [], req.query, 'searxng');
+      if (dropped && items.length < ENOUGH) {
+        const more = await askAnother(searchService, args, r, clientID, signal);
+        const seen = new Set(items.map(x => x.url));
+        items = [...items, ...more.items.filter(x => !seen.has(x.url))]; dropped += more.dropped;
+      }
       return { status: dropped && !items.length ? 'answered_another_query' : r?.status || 'unknown', items, ...(dropped ? { reason: `off_topic_dropped:${dropped}` } : {}) };
     },
   });

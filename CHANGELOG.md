@@ -20,8 +20,10 @@ Second release candidate for 1.1.2: 1.1.2-rc.1 plus the two changes below. The c
 
 - **The page reader no longer installs old HTML parser packages.** `node-html-markdown` pinned `node-html-parser` 6, which
   brought in `domutils` 3.2.2 and `css-what` 6.2.2, both named in published advisories. An override gives it the
-  `node-html-parser` 9.0.22 the gateway already used. Eight real pages and twelve small samples convert to the same
-  Markdown as before.
+  `node-html-parser` 9.0.22 the gateway already used. Ordinary pages convert to the same
+  Markdown as before, with one fix: a link with a bare `&`, such as `?cat=5&region=us`, keeps its address instead of
+  turning into `?cat=5®ion=us`. The content hash of a page with such links changes once, so a tracked page can show as
+  changed on its next run. Some malformed HTML also converts differently.
 
 ## [1.1.2-rc.1] - 2026-12-23
 

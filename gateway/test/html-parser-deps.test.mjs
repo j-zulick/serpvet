@@ -21,6 +21,11 @@ test('the lockfile holds no domutils below 4.1.0, css-what below 8.1.0 or second
   assert.deepEqual(versions('node-html-parser'), [wanted]);
 });
 
+test('the override names the node-html-parser version in package.json', () => {
+  const override = /^overrides:\n(?:  .*\n)*?  'node-html-markdown>node-html-parser': (\S+)$/m.exec(file('pnpm-workspace.yaml'))?.[1];
+  assert.equal(override, wanted);
+});
+
 test('the installed node-html-markdown loads the gateway\'s own node-html-parser', () => {
   const require = createRequire(import.meta.url);
   const fromMarkdown = createRequire(require.resolve('node-html-markdown')).resolve('node-html-parser');
@@ -31,6 +36,12 @@ test('the image build copies the file that holds the override before it installs
   const docker = file('Dockerfile');
   const copy = docker.search(/^COPY .*\bpnpm-workspace\.yaml\b/m);
   assert.ok(copy >= 0 && copy < docker.indexOf('pnpm install'), 'Dockerfile must copy pnpm-workspace.yaml before pnpm install');
+});
+
+test('a link with a bare & keeps its address', () => {
+  // node-html-parser 6 read "&region" as the entity "&reg" and broke the link.
+  const { text } = extractPage({ status: 200, headers: { 'content-type': 'text/html' }, body: Buffer.from('<p>Shop</p><a href="/list?cat=5&region=us">Next</a>') }, 'https://example.test/');
+  assert.ok(text.includes('[Next](/list?cat=5&region=us)'), text);
 });
 
 test('page conversion keeps links, lists, tables, code and entities', () => {

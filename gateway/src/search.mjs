@@ -185,7 +185,7 @@ export class SearchService {
           continue;
         }
         this.db.prepare('INSERT OR REPLACE INTO engines VALUES (?,0,0)').run(name);
-        if (retried) this.setMeta('retry_fails:' + name, 0);
+        this.setMeta('retry_fails:' + name, 0);
         attempts.push({ engine: name, status: 'ok', accepted: cleaned.results.length, rejected: cleaned.rejected });
         rankedEntries.push({engine:name,results:cleaned.results});
         for (const r of cleaned.results) {

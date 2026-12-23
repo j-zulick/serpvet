@@ -198,8 +198,8 @@ When that leaves fewer than three results on the `searxng` entry, the engines in
 this search are asked one at a time until one has a result that fits. An engine paused after an unreadable page or a
 timeout on another search can be asked too, with a growing wait between retries (5 seconds to 5 minutes); one that refused
 the server (rate limit, CAPTCHA, access denied) waits out its pause. Google, the browser service and paid APIs are never
-used for this, and an engine named on its own is not replaced by another. An engine with one or two results is judged
-only when other engines have three or more that fit.
+used for this, and an engine named on its own is not replaced by another. In the first answer, an engine with one or
+two results is judged only when other engines have three or more that fit.
 
 ## Open engines, tested from the server
 

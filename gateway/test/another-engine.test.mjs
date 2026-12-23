@@ -65,6 +65,16 @@ test('a failed retry does not lengthen the pause, and each one doubles the wait 
 // Rows that share "best" and "boots" with the query: enough for the router to stop at two engines, not enough to fit.
 const shops = e => () => ({ results: wrong.map(x => ({ ...x, title: 'Best boots shop, official store', engines: [e] })) });
 
+test('any answer ends the longer waits, not only a retry that worked', async t => {
+  const s = setup(t, { yahoo: fails('parsing error') }), count = () => s.asked.filter(x => x === 'yahoo').length;
+  for (let i = 0; i < 4; i++) { s.advance(21_000); await s.run(Q[i]); }   // some retries fail
+  s.set({ yahoo: () => ({ results: right }) }); s.advance(3_600_000);
+  await s.service.search({ query: 'hiking boots', engines: ['yahoo'] }, 'c');   // a normal search works
+  s.set({ yahoo: fails('parsing error') }); s.advance(400_000);
+  await s.run(Q[0] + ' again'); await s.run(Q[1] + ' again'); const n = count();   // fails, then one failed retry
+  s.advance(6_000); await s.run(Q[2] + ' again'); assert.equal(count(), n + 1, '5 s apart again');
+});
+
 test('an engine that answered with nothing is not asked again, neither at once nor when the search is repeated', async t => {
   const none = () => ({ results: [] }), s = setup(t, { brave: none, yahoo: none });
   for (let i = 0; i < 4; i++) await s.run(Q[0]);

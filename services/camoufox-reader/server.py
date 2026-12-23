@@ -294,7 +294,7 @@ async def _serp(url, n, ck, ua, want_html=False, device="desktop", session="sign
             # the answer and its links are read by the gateway from the page HTML; no organic results, no link resolution
             chars = await _ai_mode_settle(page)
             if chars <= 0:
-                return web.json_response({"status": "unrecognised_page", "renderer": VERSION, "mode": mode, "page": {"title": (await page.title())[:120], "path": urllib.parse.urlparse(cur).path[:80], "challenge_text": bool(_CHALLENGE.search(body))}})
+                return web.json_response({"status": "unrecognised_page", "renderer": VERSION, "mode": mode, "page": {"title": (await page.title())[:120], "path": urllib.parse.urlparse(cur).path[:80], "challenge_text": reads_like_challenge(body)}})
             if EGRESS.refused != refused or not await peers_ok(resps) or not await asyncio.get_running_loop().run_in_executor(None, chain_ok, seen + [page.url]):
                 return web.json_response({"status":"blocked_url","renderer":VERSION}, status=403)
             html = await page.evaluate(SLIM_HTML_JS)
@@ -309,7 +309,7 @@ async def _serp(url, n, ck, ua, want_html=False, device="desktop", session="sign
         if not no_match and not await page.query_selector("#search, #rso, #main"):
             # not a results page, and not one Google marked as a captcha: say why instead of "no results" (title, path and
             # whether the text reads like a challenge; never the page text)
-            summ = {"title": (await page.title())[:120], "path": urllib.parse.urlparse(cur).path[:80], "challenge_text": bool(_CHALLENGE.search(body))}
+            summ = {"title": (await page.title())[:120], "path": urllib.parse.urlparse(cur).path[:80], "challenge_text": reads_like_challenge(body)}
             return web.json_response({"status": "challenge" if summ["challenge_text"] else "unrecognised_page", "renderer": VERSION, "page": summ})
         res = await page.evaluate(SERP_JS, n)
         await ctx.route("**/*", guard)   # covers the click-fallback tab; this page keeps its own page.route(guard)
@@ -318,7 +318,7 @@ async def _serp(url, n, ck, ua, want_html=False, device="desktop", session="sign
             return web.json_response({"status":"blocked_url","renderer":VERSION}, status=403)
         out = {"status":"ok","renderer":VERSION,"results": res, "links": rstats, "params_applied": True, "device": device, "device_applied": True,
                # title, path and whether the text reads like a challenge (never the text), so an empty page can be told apart
-               "page": {"title": (await page.title())[:120], "path": urllib.parse.urlparse(cur).path[:80], "challenge_text": bool(_CHALLENGE.search(body)), "no_match": no_match,
+               "page": {"title": (await page.title())[:120], "path": urllib.parse.urlparse(cur).path[:80], "challenge_text": reads_like_challenge(body), "no_match": no_match,
                         # the place Google's footer says it used, signed out only (a signed-in footer reflects the account)
                         "location_shown": (await location_shown(page)) if session == "signed_out" else None},
                "device_method": "native" if device == "desktop" else "browser_emulation", "session": session, "session_applied": True}
@@ -347,11 +347,20 @@ DDG_DIAG_JS = """() => ({ title: document.title || '', no_results_message: !!doc
   markers: [...new Set([...document.querySelectorAll('[data-testid]')].map(e => e.getAttribute('data-testid')))].slice(0, 20),
   text: (document.body && document.body.innerText || '').slice(0, 2000) })"""
 _NO_MATCH = re.compile(r"did not match any documents|no results found for|your search .{0,200} did not match", re.I)
-_CHALLENGE = re.compile(r"bots? use duckduckgo|unusual (traffic|activity)|are you a robot|verify (you are|that you are) (a )?human|challenge|captcha", re.I)
+# A bot check says so in a sentence ("unusual traffic from your computer network", "complete the following challenge").
+# The bare words also turn up in ordinary results ("off-road challenges"), so alone they count only on a page with
+# hardly any text, which is what an interstitial looks like.
+_CHALLENGE = re.compile(r"bots? use duckduckgo|(detected|noticed) unusual (traffic|activity)|unusual (traffic|activity) (from|on|coming from) (your|this) (computer|device|network|ip)"
+                        r"|(verify|confirm|prove) (that )?(you are|you['\u2019]re) (a |not a )?(human|robot)|(verify|confirm|prove) this search was made by a human"
+                        r"|(complete|solve|pass) (the|this) (following |security |captcha )?(challenge|captcha|check) (below|to|before)|i['\u2019]m not a robot", re.I)
+_CHALLENGE_WORD = re.compile(r"\b(challenge|captcha)\b|unusual (traffic|activity)|are you a robot", re.I)
+def reads_like_challenge(text):
+    t = str(text or "")
+    return bool(_CHALLENGE.search(t) or (len(t.strip()) < 400 and _CHALLENGE_WORD.search(t)))
 def ddg_page_summary(d):
     """Title, data-testid markers and whether the text reads like a challenge: enough to tell why, no page content."""
     return {"title": str(d.get("title", ""))[:120], "markers": [str(m)[:40] for m in (d.get("markers") or [])][:20],
-            "challenge_text": bool(_CHALLENGE.search(str(d.get("text", ""))))}
+            "challenge_text": reads_like_challenge(d.get("text", ""))}
 SLIM_HTML_JS = """() => { const d = document.documentElement.cloneNode(true);
   d.querySelectorAll('script, style, noscript, link[rel="preload"], link[rel="stylesheet"]').forEach(e => e.remove());
   d.querySelectorAll('img[src^="data:"], image[href^="data:"]').forEach(e => { e.removeAttribute('src'); e.removeAttribute('href'); });

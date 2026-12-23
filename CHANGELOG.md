@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **The browser service no longer takes ordinary words for a bot check.** `challenge_text` was true when any page
+  mentioned "challenge", "captcha" or "unusual activity", such as a result about off-road challenges. It now looks for the
+  sentences a bot check uses, and counts the bare words only on a page with hardly any text.
+
 ## [1.1.1] - 2026-12-22
 
 Fixes, stricter exit codes for ops jobs and a browser update. 1.1.1-rc.1 was deployed to https://serpvet.com and measured

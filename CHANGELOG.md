@@ -9,8 +9,9 @@ All notable changes to this project are documented here. The format follows
 ## [1.1.2] - 2026-12-23
 
 Fixes and a dependency security update. 1.1.2-rc.2 was deployed to https://serpvet.com and measured against eight written
-criteria ([evidence](docs/release-evidence/1.1.2.md)). All eight were met: none of the nine test searches came back empty,
-against five of nine on 1.1.1. The changes are those of the two release candidates below.
+criteria ([evidence](docs/release-evidence/1.1.2.md)). All eight were met. None of the nine test searches came back empty,
+against five of nine on 1.1.1. Two of those five show the fix; the other three were filled because Bing answered them
+properly this time. The changes are those of the two release candidates below.
 
 ### Changed
 
@@ -18,7 +19,7 @@ against five of nine on 1.1.1. The changes are those of the two release candidat
 
 ### Fixed
 
-- A search no longer comes back empty while another open engine could answer it.
+- When the off-topic filter leaves almost nothing, another open engine is now asked, so far fewer searches come back empty.
 - A timeout or an unreadable page no longer counts as an engine refusing the server.
 - When most of an engine's results miss the query, the ones that fit are kept and the rest are left out.
 - A YaCy page with only a short title must match the search.

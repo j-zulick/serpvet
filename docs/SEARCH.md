@@ -182,8 +182,8 @@ with its header in the answer, instead of being read as a list of keywords; the 
 
 From the server, YaCy (your own index) ranks loosely, so its results are kept only when their title, snippet or link
 holds at least half of the query's content words; the number dropped is reported as `off_topic_dropped:N` on YaCy's
-engine entry. A result with too little text to judge (no snippet and a title under three words) needs only one of the
-words in its title or link.
+engine entry. A result with too little text to judge (no snippet and a title under three words) needs one whole
+word of the query in its title or link, short names like "Go" included.
 
 An open engine sometimes answers one word of a query instead of the query. When an engine returns three or more results
 and none holds two of the content words, all of its results are left out and counted the same way, as

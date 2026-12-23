@@ -83,10 +83,22 @@ export function queryTerms(query) {
   return [...new Set(String(query || '').toLowerCase().replace(/\b[a-z]+:\S+/g, ' ').split(/[^\p{L}\p{N}]+/u).filter(w => w.length >= 3 && !STOP.has(w)))].slice(0, 12);
 }
 
+// Pure: does a page with only a short title share a word with the query? Whole words of its title and address are compared,
+// so "way" is not found in "gateway"; short names count ("Go" for "go language"), and a longer word may have another ending.
+// Titles in languages written without spaces can't be split into words here and are kept.
+const SMALL = new Set('a an as at be by do if in is it me my no of on or so to up us we'.split(' '));
+const plainWords = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
+function sharesWord(x, query) {
+  if (UNSPACED.test(`${x.title || ''}${query}`)) return true;
+  const words = plainWords(String(query).replace(/\b[a-z]+:\S+/gi, ' ')).filter(w => !STOP.has(w) && !SMALL.has(w));
+  const have = plainWords(`${x.title || ''} ${decodeURIComponentSafe(x.url).replace(/^https?:\/\/(www\.)?/i, '')}`);
+  return words.some(w => have.some(h => h === w || (w.length > 3 && h.startsWith(w.length > 5 ? w.slice(0, Math.max(4, w.length - 3)) : w.slice(0, 4)))));
+}
+
 // Pure: YaCy's own index ranks loosely, so a result is kept only when its title, snippet or URL holds at least half of
 // the query's content words (a word matches by its first 4+ letters, so "shoe" finds "shoes"). Queries with no content
-// words keep everything. An item with too little text to judge (no snippet and a title under 3 words) needs only one of
-// the words in its title or URL: "PEP 779" stays for a question about PEPs, a page titled just "n8n" goes for one about skillets.
+// words keep everything. An item with too little text to judge (no snippet and a title under 3 words) goes by sharesWord.
 // Returns the kept items, re-ranked, and how many were dropped.
 export function yacyOnTopic(items, query) {
   const terms = queryTerms(query);
@@ -94,9 +106,9 @@ export function yacyOnTopic(items, query) {
   const need = Math.max(1, Math.ceil(terms.length / 2));
   const stems = terms.map(t => t.length > 5 ? t.slice(0, Math.max(4, t.length - 3)) : t.length > 4 ? t.slice(0, 4) : t);
   const kept = items.filter(x => {
-    const short = !x.snippet && String(x.title || '').split(/\s+/).filter(Boolean).length < 3;
+    if (!x.snippet && String(x.title || '').split(/\s+/).filter(Boolean).length < 3) return sharesWord(x, query);
     const hay = `${x.title || ''} ${x.snippet || ''} ${decodeURIComponentSafe(x.url)}`.toLowerCase();
-    return stems.filter(st => hay.includes(st)).length >= (short ? 1 : need);
+    return stems.filter(st => hay.includes(st)).length >= need;
   });
   return { items: kept.map((x, i) => ({ ...x, rank: i + 1 })), dropped: items.length - kept.length };
 }

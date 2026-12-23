@@ -100,4 +100,8 @@ test('off-topic filter: a page with only a short title needs one of the query wo
   assert.equal(kept(bare('Home', 'https://skillets.example/'), 'best way to clean cast iron skillet'), 1, 'the address counts');
   assert.equal(kept(bare(null, 'https://learn.example/'), 'best way to clean cast iron skillet'), 0, 'no title, no snippet, no word in the address');
   assert.equal(kept(bare('n8n', 'https://learn.example/'), 'the best of the best'), 1, 'nothing to judge by');
+  for (const [title, query] of [['Go', 'go language'], ['AI', 'ai agents'], ['C++', 'c++ tutorial'], ['C#', 'c# generics'], ['Résumé', 'resume tips'], ['Skillets', 'skillet care'], ['北京天气', '北京的天气预报']])
+    assert.equal(kept(bare(title, 'https://learn.example/'), query), 1, title);
+  assert.equal(kept(bare('n8n', 'https://learn.example/gateway/environment'), 'best way to clean cast iron skillet'), 0, 'whole words only');
+  assert.equal(kept(bare('Go', 'https://learn.example/'), 'how to do it in a day'), 0);
 });

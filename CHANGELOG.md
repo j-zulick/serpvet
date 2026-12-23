@@ -10,7 +10,7 @@ All notable changes to this project are documented here. The format follows
 
 - **A YaCy page with only a short title must match the search.** A page titled just "n8n" could rank first for "best way
   to clean cast iron skillet", because a result with no snippet and a title under three words was always kept. It now
-  needs one of the query's words in its title or address.
+  needs one of the query's words, as a whole word, in its title or address.
 
 ## [1.1.1] - 2026-12-22
 

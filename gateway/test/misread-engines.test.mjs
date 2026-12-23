@@ -18,8 +18,9 @@ test('an engine whose rows all miss the query is dropped; the others keep every 
   assert.deepEqual([r.items.map(x => x.url), r.dropped, r.engines], [['https://boots.example/narrow'], 4, ['bing']]);
 });
 
-test('one fitting row keeps all of an engine\'s rows, and so do fewer than three rows', () => {
-  assert.equal(dropMisreadEngines([...misread('bing'), good('bing')], Q).dropped, 0);
+test('one fitting row does not keep the rows around it; fewer than three rows are not judged', () => {
+  const r = dropMisreadEngines([...misread('bing', 5), good('bing')], Q);
+  assert.deepEqual([r.items.map(x => x.url), r.dropped, r.engines], [['https://boots.example/narrow'], 5, ['bing']]);
   assert.equal(dropMisreadEngines(misread('bing', 2), Q).dropped, 0);
 });
 
@@ -29,13 +30,30 @@ test('a row found by several engines goes only when all of them misread the quer
   assert.equal(dropMisreadEngines([...misread('bing'), ...misread('yahoo'), row(['bing', 'yahoo'], 'Best Shop', 'https://shared.example/')], Q).items.length, 0);
 });
 
+test('an engine whose rows mostly fit keeps the ones that say it in other words', () => {
+  const q = 'symptoms of low iron', fit = i => row(['bing'], 'Iron deficiency symptoms', `https://health-${i}.example/`), other = i => row(['bing'], 'Seven signs of iron deficiency', `https://signs-${i}.example/`);
+  assert.equal(dropMisreadEngines([fit(1), fit(2), other(1)], q).dropped, 0);
+  assert.equal(dropMisreadEngines([fit(1), fit(2), other(1), other(2)], q).dropped, 0, 'half is not most');
+  assert.equal(dropMisreadEngines([fit(1), other(1), other(2)], q).dropped, 2);
+});
+
+test('rows are judged one by one: shared rows, rows with no text and the other engines', () => {
+  const bare = row(['bing'], 'PEP', 'https://short.example/', null), shared = row(['bing', 'brave'], 'Best Shop Official Store', 'https://shared.example/');
+  const some = dropMisreadEngines([...misread('bing', 5), good('bing'), bare, shared, good('brave')], Q);
+  assert.ok(some.items.includes(bare), 'too little text to judge');
+  assert.ok(some.items.includes(shared), 'brave found it too and did not misread the query');
+  assert.equal(some.dropped, 5);
+  const both = dropMisreadEngines([...misread('bing', 5), good('bing'), ...misread('yahoo'), row(['bing', 'yahoo'], 'Best Shop', 'https://shared.example/')], Q);
+  assert.deepEqual([both.items.map(x => x.url), both.engines], [['https://boots.example/narrow'], ['bing', 'yahoo']]);
+});
+
 test('not judged: one-word queries, queries of only common words, and languages written without spaces', () => {
   for (const q of ['best', 'the best of the best', 'boots', '東京 おすすめ ラーメン 屋', '最好的 登山靴 推荐']) assert.equal(dropMisreadEngines(misread('bing'), q).dropped, 0, q);
 });
 
 test('other languages and word forms still count as fitting', () => {
-  assert.equal(dropMisreadEngines([row(['bing'], 'Wanderschuhe für schmale Füße im Test', 'https://a.example/1'), ...misread('bing', 3)], 'beste Wanderschuhe für schmale Füße').dropped, 0);
-  assert.equal(dropMisreadEngines([row(['bing'], 'Our favourite boot for hikes', 'https://a.example/2', 'Fits a narrower foot.'), ...misread('bing', 3)], 'hiking boots narrow').dropped, 0);
+  assert.equal(dropMisreadEngines([row(['bing'], 'Wanderschuhe für schmale Füße im Test', 'https://a.example/1'), ...misread('bing', 3)], 'beste Wanderschuhe für schmale Füße').items[0].url, 'https://a.example/1');
+  assert.equal(dropMisreadEngines([row(['bing'], 'Our favourite boot for hikes', 'https://a.example/2', 'Fits a narrower foot.'), ...misread('bing', 3)], 'hiking boots narrow').items[0].url, 'https://a.example/2');
 });
 
 test('providers: the drop is reported, and an engine left with nothing counts as failed, not as an empty answer', async () => {

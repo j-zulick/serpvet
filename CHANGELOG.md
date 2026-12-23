@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **One good result no longer keeps an engine's bad ones.** "trail running shoes for wide feet" showed five Bing pages
+  about the word "trail" because one Bing result fitted. When most of an engine's results miss the query, those are now
+  left out one by one and the fitting ones stay. When at least half fit, all stay, so a good result in other words isn't lost.
+
 ## [1.1.1] - 2026-12-22
 
 Fixes, stricter exit codes for ops jobs and a browser update. 1.1.1-rc.1 was deployed to https://serpvet.com and measured

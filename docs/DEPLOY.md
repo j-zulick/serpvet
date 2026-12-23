@@ -173,7 +173,7 @@ second app service next to your signed-in app, with its own gateway client.
   grounded answers, page reads, plan previews and the device grid answer `404 not_available_on_public_site` and
   never reach the gateway. Searches always ask `engines: ["searxng", "yacy"]`, desktop, signed out.
   `/api/search` includes `off_topic_dropped: { "<engine>": <count> }` only when off-topic results were left out: YaCy rows
-  that miss the query, or every row of an open engine that answered a different question.
+  that miss the query, or the rows that miss it from an open engine that mostly answered a different question.
 - **Never Google, never paid calls:** the app's gateway client uses the `public` preset (`search`, `status`) and is
   listed in `RESEARCH_OPEN_ONLY_CLIENTS`, so the gateway itself refuses anything that would reach Google or spend money,
   even if the app were misconfigured ([SEARCH.md](SEARCH.md#sharing-per-client-and-per-user-limits)).

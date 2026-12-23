@@ -35,11 +35,21 @@ s1 = g.ddg_page_summary({"title": "DuckDuckGo", "markers": ["header"], "text": "
 if s1 != {"title": "DuckDuckGo", "markers": ["header"], "challenge_text": True}: gfails.append("challenge page")
 s2 = g.ddg_page_summary({"title": "x" * 500, "markers": ["m%d" % i for i in range(50)], "text": "ordinary page"})
 if len(s2["title"]) != 120 or len(s2["markers"]) != 20 or s2["challenge_text"] or "text" in s2: gfails.append("limits")
+# A full page of ordinary results that only mentions the words is not a challenge; the real wordings are, at any length.
+filler = "Example result about pickup trucks and trail driving. " * 20
+for t in ("The best tires for off-road challenges", "What is a CAPTCHA? How a captcha works", "Report unusual activity on a bank account", "Are you a robot? A short story", "The ice bucket challenge explained"):
+    if g.ddg_page_summary({"text": filler + t + filler})["challenge_text"]: gfails.append("ordinary words: " + t)
+for t in ("Unfortunately, bots use DuckDuckGo too. Please complete the following challenge to confirm this search was made by a human.",
+          "Our systems have detected unusual traffic from your computer network.", "Please verify you are a human", "Confirm that you\u2019re not a robot", "I'm not a robot"):
+    if not g.ddg_page_summary({"text": filler + t + filler})["challenge_text"]: gfails.append("missed challenge: " + t)
+for t in ("Complete the captcha", "Security challenge", "Are you a robot?"):
+    if not g.ddg_page_summary({"text": t})["challenge_text"]: gfails.append("missed short challenge page: " + t)
+if full.count("_CHALLENGE.search(") != 1: gfails.append("a check that bypasses reads_like_challenge")
 for name in ('"unrecognised_page"', 'if not d.get("no_results_message")'):
     if name not in full: gfails.append("missing " + name)
 for name in ('SLIM_HTML_JS', "script, style, noscript", 'html_omitted', '3_000_000'):
     if name not in full: gfails.append("missing " + name)
-print("ddg diagnosis cases", 3, "failures", gfails)
+print("ddg diagnosis cases", 17, "failures", gfails)
 # Opaque result links: every link's own redirect request runs at once (bounded), so slow links can't use up the budget;
 # the scroll fallback runs only for links that failed.
 import asyncio, time, urllib.parse

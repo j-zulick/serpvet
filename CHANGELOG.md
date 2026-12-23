@@ -11,6 +11,9 @@ All notable changes to this project are documented here. The format follows
 - **A YaCy page with only a short title must match the search.** A page titled just "n8n" could rank first for "best way
   to clean cast iron skillet", because a result with no snippet and a title under three words was always kept. It now
   needs one of the query's words, as a whole word, in its title or address.
+- **The browser service no longer takes ordinary words for a bot check.** `challenge_text` was true when any page
+  mentioned "challenge", "captcha" or "unusual activity", such as a result about off-road challenges. It now looks for the
+  sentences a bot check uses, and counts the bare words only on a page with hardly any text.
 
 ## [1.1.1] - 2026-12-22
 

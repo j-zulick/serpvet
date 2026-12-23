@@ -8,6 +8,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- **One good result no longer keeps an engine's bad ones.** "trail running shoes for wide feet" showed five Bing pages
+  about the word "trail" because one Bing result fitted. When most of an engine's results miss the query, those are now
+  left out one by one and the fitting ones stay. When at least half fit, all stay, so a good result in other words isn't lost.
 - **A YaCy page with only a short title must match the search.** A page titled just "n8n" could rank first for "best way
   to clean cast iron skillet", because a result with no snippet and a title under three words was always kept. It now
   needs one of the query's words, as a whole word, in its title or address.

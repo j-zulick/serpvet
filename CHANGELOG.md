@@ -6,6 +6,25 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.1.3] - 2026-12-24
+
+A security update of two Python packages. The services' own code does not change.
+
+### Security
+
+- **The browser service runs aiohttp 3.14.5** (was 3.11.18). The OSV advisory database lists 50 flaws for the old
+  version (100 entries, two for each) and none for the new one.
+- **The citation scorer runs transformers 5.25.0** (was 5.22.2), which closes
+  [GHSA-p9cj-vqc4-6qf6](https://github.com/advisories/GHSA-p9cj-vqc4-6qf6), rated high. That advisory is about the
+  `transformers serve` command, which the scorer does not use.
+
+### Changed
+
+- **The citation scorer reads special characters better.** The new transformers version applies the model's own text
+  normalization, so `½`, `ﬁ` and full-width letters are read as `1/2`, `fi` and plain letters. Support scores for text with
+  such characters can change; the scores of 27 plain-text test claims did not.
+- CI builds the citation scorer on every pull request and checks three claims with its real model.
+
 ## [1.1.2] - 2026-12-23
 
 Fixes and a dependency security update. 1.1.2-rc.2 was deployed to https://serpvet.com and measured against eight written

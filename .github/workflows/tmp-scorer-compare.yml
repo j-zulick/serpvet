@@ -1,0 +1,18 @@
+# Temporary, removed before review: the same claims through the scorer with the old and the new transformers version.
+name: tmp-scorer-compare
+on:
+  push:
+    branches: [fix/package-advisories]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          docker build -q -t new services/nli-scorer
+          sed -i 's/transformers==5.25.0/transformers==5.22.2/' services/nli-scorer/Dockerfile
+          docker build -q -t old services/nli-scorer
+          for v in old new; do docker run --rm --network none -v "$PWD/tmp-compare.py:/t/c.py:ro" $v python /t/c.py > $v.json; done
+          cat old.json; echo =====NEW; cat new.json; echo =====DIFF; diff old.json new.json || true

@@ -103,7 +103,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        image: [gateway, services/camoufox-reader, app]
+        image: [gateway, services/camoufox-reader, services/nli-scorer, app]
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v4
@@ -111,7 +111,7 @@ jobs:
         with:
           context: "${{ matrix.image }}"
           push: false
-          load: ${{ matrix.image == 'services/camoufox-reader' }}
+          load: ${{ startsWith(matrix.image, 'services/') }}
           tags: ci-${{ strategy.job-index }}
           secrets: |
             github_token=${{ secrets.GITHUB_TOKEN }}
@@ -151,6 +151,25 @@ jobs:
       - name: Camoufox reader keeps pages off private addresses
         if: ${{ matrix.image == 'services/camoufox-reader' }}
         run: docker run --rm --shm-size 512m -v "$PWD/services/camoufox-reader/test_browser_policy.py:/test/test_browser_policy.py:ro" "ci-${{ strategy.job-index }}" python /test/test_browser_policy.py server.py
+
+      # The unit tests use a fake model, so score a few claims with the real one, offline as in production.
+      - name: NLI scorer judges claims with the real model
+        if: ${{ matrix.image == 'services/nli-scorer' }}
+        run: |
+          docker run --rm -i --network none "ci-${{ strategy.job-index }}" python - <<'PY'
+          import os, transformers
+          from nli_scorer import NliScorer
+          s = NliScorer(os.environ["NLI_MODEL"])
+          text = "The Harbor Bridge closed to vehicles on March 3. Pedestrians may still use the walkway. Repairs will cost 12 million dollars."
+          want = {"The bridge closed to vehicles on March 3.": "supported",
+                  "The bridge is closed to pedestrians.": "contradicted",
+                  "The mayor resigned after the closure.": "unsupported"}
+          print("transformers", transformers.__version__)
+          for claim, verdict in want.items():
+              got = s.score(text, claim)
+              print(claim, got["verdict"], got["entail"], got["contradict"])
+              assert got["verdict"] == verdict, f"expected {verdict}"
+          PY
 
   # Same matrix as release.yml, without pushing: proves every release image (incl. arm64) builds before a tag.
   # Runs on main only, since the arm64 builds are slow under emulation.

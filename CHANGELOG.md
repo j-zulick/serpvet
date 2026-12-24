@@ -6,6 +6,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.1.3] - 2026-12-24
+
+A security update of two Python packages. Nothing else in the services changes.
+
+### Security
+
+- **The browser service runs aiohttp 3.14.5** (was 3.11.18). The old version is named in 100 entries of the OSV advisory
+  database, 13 of them rated high; the new one in none.
+- **The citation scorer runs transformers 5.25.0** (was 5.22.2), which closes
+  [GHSA-p9cj-vqc4-6qf6](https://github.com/advisories/GHSA-p9cj-vqc4-6qf6), rated high. That advisory is about the
+  `transformers serve` command, which the scorer does not use.
+
+### Changed
+
+- CI builds the citation scorer on every pull request and checks three claims with its real model.
+
 ## [1.1.2] - 2026-12-23
 
 Fixes and a dependency security update. 1.1.2-rc.2 was deployed to https://serpvet.com and measured against eight written

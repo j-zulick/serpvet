@@ -6,7 +6,7 @@ FROM python:3.12-slim
 RUN apt-get update && apt-get install -y --no-install-recommends libgtk-3-0 libx11-xcb1 libasound2 libdbus-glib-1-2 libxt6 xvfb fonts-liberation ca-certificates && rm -rf /var/lib/apt/lists/*
 # camoufox 0.5.9 fetches exactly one browser build (Firefox 158) and needs Playwright below 1.63. The mobile and tablet
 # user agents in server.py must name the same Firefox version; CI checks that.
-RUN pip install --no-cache-dir "camoufox[geoip]==0.5.9" aiohttp==3.11.18 playwright==1.62.0 && useradd -m -u 1000 cf && chown -R cf /usr/local/lib/python3.12/site-packages/camoufox /usr/local/lib/python3.12/site-packages/fpgen
+RUN pip install --no-cache-dir "camoufox[geoip]==0.5.9" aiohttp==3.14.5 playwright==1.62.0 && useradd -m -u 1000 cf && chown -R cf /usr/local/lib/python3.12/site-packages/camoufox /usr/local/lib/python3.12/site-packages/fpgen
 # camoufox also installs its checksummed fingerprint model into the fpgen package during fetch, so cf owns that folder too.
 USER cf
 # camoufox fetch asks api.github.com for the browser release, unauthenticated, which shared CI runners can hit the rate

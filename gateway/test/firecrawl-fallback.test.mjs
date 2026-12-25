@@ -47,3 +47,80 @@ test('a 404/410 page stays a page_http_error when the fallback only fetched the 
   assert.equal(blockedOk.coverage.extractor, 'firecrawl');
   await assert.rejects(new FirecrawlFallbackReader({ read: gone(403) }, fcPage(403)).read('https://a.example/x'), e => e.http_status === 403);
 });
+
+// Text read from an image or a PDF (live, Dec 2026: Firecrawl answers an image address with a link to the image,
+// and that link replaced the text SerpVet had already read, because the text was under 400 characters).
+const document = (mode, text, coverage = {}) => ({ text, title: mode === 'image_ocr' ? 'Image document' : 'PDF document', content_hash: 'native',
+  coverage: { mode, truncated: false, pages: [{ page: 1, method: 'ocr' }], total_pages: 1, ...coverage }, limitations: ['worker note'] });
+const ladder = (native, fcMarkdown = '![](https://a.example/sign.png)') => {
+  const calls = [], tier = name => ({ read: async () => { calls.push(name); return { status: 'ok', markdown: fcMarkdown, title: null, final_url: 'https://a.example/sign.png', http_status: 200, truncated: false }; } });
+  return { calls, read: () => new FirecrawlFallbackReader({ read: async () => native }, tier('firecrawl'), { camoufox: tier('camoufox') }).read('https://a.example/sign.png') };
+};
+test('short text read from an image is kept as it is, and no other reader is asked', async () => {
+  const native = document('image_ocr', '[Page 1; ocr]\nOpen 9 to 5'), l = ladder(native);
+  assert.deepEqual(await l.read(), native); assert.deepEqual(l.calls, []);
+});
+test('short text of a PDF that was read in full is kept', async () => {
+  const native = document('pdf_text_ocr', '[Page 1; pdf_text]\nDummy PDF file'), l = ladder(native, 'Dummy PDF file');
+  assert.deepEqual(await l.read(), native); assert.deepEqual(l.calls, []);
+});
+test('a picture or PDF whose words look like a block page is still that picture or PDF', async () => {
+  for (const mode of ['image_ocr', 'pdf_text_ocr']) {
+    const native = document(mode, '[Page 1; ocr]\nJust a moment... Verify you are human'), l = ladder(native);
+    assert.deepEqual(await l.read(), native); assert.deepEqual(l.calls, []);
+  }
+});
+test('an image with no letters or digits read still goes on to the other readers', async () => {
+  for (const text of ['', '[Page 1; ocr]\n', '[Page 1; ocr]\n| _ ~ .']) {
+    const l = ladder(document('image_ocr', text), 'caption '.repeat(80)); const out = await l.read();
+    assert.equal(out.coverage.extractor, 'firecrawl'); assert.equal(out.coverage.escalation, 'native_thin');
+  }
+});
+test('a PDF only read in part, with little text, still goes on to the other readers', async () => {
+  const l = ladder(document('pdf_text_ocr', '[Page 1; ocr]\nCover', { truncated: true, total_pages: 40 }), 'chapter '.repeat(200));
+  assert.equal((await l.read()).coverage.extractor, 'firecrawl');
+});
+test('short rendered or ordinary pages still go on to the other readers', async () => {
+  for (const mode of ['rendered_html', 'full_extracted_snapshot']) {
+    const l = ladder(document(mode, 'Loading'), 'body '.repeat(200)); assert.equal((await l.read()).coverage.escalation, 'native_thin');
+  }
+});
+test('letters outside English count as text read from an image', async () => {
+  const native = document('image_ocr', '[Page 1; ocr]\nЖё'), l = ladder(native);
+  assert.deepEqual(await l.read(), native); assert.deepEqual(l.calls, []);
+});
+test('an image marked as cut short (several frames) keeps the text that was read', async () => {
+  const native = document('image_ocr', '[Page 1; ocr]\nOpen 9 to 5', { truncated: true }), l = ladder(native);
+  assert.deepEqual(await l.read(), native); assert.deepEqual(l.calls, []);
+});
+const pages = n => Array.from({ length: n }, (_, i) => ({ page: i + 1, method: 'ocr' }));
+test('a short PDF with words on every page is kept', async () => {
+  const native = document('pdf_text_ocr', '[Page 1; pdf_text]\nCover\n\n[Page 2; ocr]\nThe end', { pages: pages(2), total_pages: 2 }), l = ladder(native);
+  assert.deepEqual(await l.read(), native); assert.deepEqual(l.calls, []);
+});
+test('a PDF with a page that gave no words is not complete, so the other readers are asked', async () => {
+  const silent = document('pdf_text_ocr', '[Page 1; pdf_text]\nScan cover', { pages: pages(3), total_pages: 3 });
+  const marks = document('pdf_text_ocr', '[Page 1; ocr]\n| _\n\n[Page 2; pdf_text]\n...', { pages: pages(2), total_pages: 2 });
+  const unlisted = document('pdf_text_ocr', '[Page 1; pdf_text]\nCover', { pages: null });
+  for (const native of [silent, marks, unlisted]) {
+    const out = await ladder(native, 'chapter '.repeat(200)).read();
+    assert.equal(out.coverage.extractor, 'firecrawl'); assert.equal(out.coverage.escalation, 'native_thin');
+  }
+});
+test('a partly read PDF is never taken for a block page because of its words', async () => {
+  const part = text => document('pdf_text_ocr', text, { truncated: true, pages: pages(10), total_pages: 40 });
+  const long = part('[Page 1; pdf_text]\nAccess denied: ' + 'case notes '.repeat(90)), l = ladder(long);
+  assert.deepEqual(await l.read(), long); assert.deepEqual(l.calls, []);
+  const thin = part('[Page 1; ocr]\nAccess denied');
+  assert.equal((await ladder(thin, 'chapter '.repeat(200)).read()).coverage.escalation, 'native_thin');
+  const kept = await new FirecrawlFallbackReader({ read: async () => thin }, fcFail).read('https://a.example/x.pdf');
+  assert.equal(kept.text, thin.text); assert.ok(!kept.limitations.includes('blocked_by_site'));
+});
+test('through the real document reader: image bytes in, the text read from them out', async () => {
+  const { ExtendedReader } = await import('../src/extraction.mjs');
+  const controller = { fetcher: async () => ({ final_url: 'https://a.example/sign.png', status: 200, headers: { 'content-type': 'image/png' }, body: Buffer.from('png') }),
+    extract: async task => { assert.equal(task.kind, 'image'); return { text: '[Page 1; ocr]\nOpen 9 to 5', title: 'Image document', mode: 'image_ocr', pages: [{ page: 1, method: 'ocr' }], total_pages: 1, truncated: false, limitations: [] }; } };
+  const fc = { read: async () => ({ status: 'ok', markdown: '![](https://a.example/sign.png)', title: null, final_url: 'https://a.example/sign.png', http_status: 200, truncated: false }) };
+  const out = await new FirecrawlFallbackReader(new ExtendedReader({}, controller), fc).read('https://a.example/sign.png');
+  assert.match(out.text, /Open 9 to 5/); assert.equal(out.coverage.mode, 'image_ocr');
+});

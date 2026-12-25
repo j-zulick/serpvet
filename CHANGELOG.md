@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.1.4] - 2026-12-25
+
+One fix to page reading.
+
+### Fixed
+
+- **Short text read from an image or a PDF is kept.** Any read under 400 characters counted as too thin and was replaced
+  by the next reader's answer. For an image, that answer is only a link to the picture. Text found in an image is now
+  kept, and so is a short PDF when every page gave words.
+- An image or PDF is no longer taken for a block page because of words in it, such as "access denied".
+
+A PDF that was only partly read and gave under 400 characters still goes to the next reader, and its answer still
+replaces that text, even when it is shorter.
+
 ## [1.1.3] - 2026-12-24
 
 A security update of two Python packages. The services' own code does not change.

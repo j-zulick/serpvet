@@ -224,7 +224,8 @@ entry: `reason` (`upstream_rate_limited`, `upstream_captcha`, `cooldown`, ...) a
 `retry_at`.
 
 `bench/ops_jobs.py` `JOB=engines` repeats this check (one search per engine) and can alert a webhook when an engine
-fails; the project's own deployment runs it on a schedule in Komodo.
+fails; the project's own deployment runs it on a schedule in Komodo. When an engine answered another query, the alert also
+says whether a normal search still fills up from other engines.
 
 ## Your own index: YaCy
 

@@ -11,6 +11,9 @@ All notable changes to this project are documented here. The format follows
 - **The daily engine check says more when an engine answers another query.** `JOB=engines` still reports the engine as
   failing. It now makes one more search over the open engines and adds whether a normal search still fills up, and through
   which engines.
+- **The daily engine check reports which citation scorer answers.** It re-checks one citation saved by an earlier run and
+  gives the scorer's `method`, verdict and status. It starts no research job, and a saved source that is gone reads as
+  "not measured".
 
 ## [1.1.5] - 2026-12-25
 

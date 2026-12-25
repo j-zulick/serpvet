@@ -225,7 +225,8 @@ entry: `reason` (`upstream_rate_limited`, `upstream_captcha`, `cooldown`, ...) a
 
 `bench/ops_jobs.py` `JOB=engines` repeats this check (one search per engine) and can alert a webhook when an engine
 fails; the project's own deployment runs it on a schedule in Komodo. When an engine answered another query, the alert also
-says whether a normal search still fills up from other engines.
+says whether a normal search still fills up from other engines. The run also reports which citation scorer answered for one
+saved, guarded citation (`citation_scorer`); a source that is gone reads as "not measured".
 
 ## Your own index: YaCy
 

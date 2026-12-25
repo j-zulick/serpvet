@@ -36,6 +36,8 @@ summary. The client token is read from TOKEN_FILE and never printed. Standard li
                   that fails or returns nothing. Sends LOCATION (default "none": no location, not even Google's default).
                   When an engine answered another query (all its results were dropped as off topic), one more search over
                   the open engines shows whether a normal search still fills up, and the alert says which it is.
+                  Then it re-checks one citation saved by an earlier run and reports which citation scorer answered
+                  (citation_scorer: answered, scorer did not answer, or not measured). That part never alerts.
 
     JOB=answers   QUESTION asked of ANSWER_ENGINES (default chatgpt,perplexity,gemini; add google_ai_mode for Google AI Mode
                   from the server, inside the hourly Google cap) through serp action=answers, every citation checked against the
@@ -455,6 +457,68 @@ def covering_engines(j, q, misread):
     return sorted(set().union(*found)) if len(found) >= COVERED else []
 
 
+JOB_ID = re.compile(r"\brj_[a-f0-9]{24}\b")
+GONE = ("job_not_found", "source_not_found", "not_ready", "no_report")
+
+
+def saved_job_ids(root, limit=40):
+    """Research job ids named in earlier runs' JSON files under root, newest file first."""
+    files, ids = [], []
+    for d, _, names in os.walk(root):
+        for n in names:
+            p = os.path.join(d, n)
+            if n.endswith((".json", ".jsonl")) and os.path.isfile(p) and os.path.getsize(p) <= 5_000_000:
+                files.append((os.path.getmtime(p), p))
+    for _, p in sorted(files, reverse=True):
+        with open(p, errors="replace") as f:
+            for i in JOB_ID.findall(f.read()):
+                if i not in ids:
+                    ids.append(i)
+        if len(ids) >= limit:
+            break
+    return ids[:limit]
+
+
+def guarded_quotes(rep):
+    """(source id, quote) for each citation whose source passed the page guard; only those are sent to the scorer."""
+    ok = {s.get("source_id") for s in rep.get("sources") or [] if (s.get("guard") or {}).get("status") == "ok"}
+    return [(c["source_id"], c["quote"]) for f in rep.get("findings") or [] for c in f.get("citations") or []
+            if c.get("source_id") in ok and 12 <= len(c.get("quote") or "") <= 600]
+
+
+def citation_scorer(j, tries=5):
+    """Which citation scorer answers? Re-checks one saved, guarded citation: no research job, no live read. The quote is
+    its own claim, so a working scorer has an easy question. A source that can't be checked is "not measured"."""
+    why = "no saved research job"
+    for jid in saved_job_ids(os.path.dirname(j.out)):
+        r = j.call("research_report", {"job_id": jid}, timeout=60)
+        if r.get("status") in GONE:
+            why = "research_report: %s" % r["status"]
+            continue
+        if r.get("status") != "ok":
+            return {"outcome": "not measured", "reason": "research_report: %s" % r.get("status")}
+        quotes = guarded_quotes(r.get("report") or {})
+        why = why if quotes else "no guarded source with a quote"
+        for sid, quote in quotes:
+            if not tries:
+                return {"outcome": "not measured", "reason": why}
+            tries -= 1
+            v = j.call("verify", {"job_id": jid, "source_id": sid, "quote": quote, "claim": quote, "check_live": False}, timeout=60)
+            if v.get("status") in GONE:
+                why = "verify: %s" % v["status"]
+                continue
+            if v.get("status") != "ok":
+                return {"outcome": "not measured", "reason": "verify: %s" % v.get("status")}
+            if (v.get("quote") or {}).get("status") not in ("present_at_locator", "moved") or (v.get("integrity") or {}).get("cleaned_ok") is False:
+                why = "the saved copy no longer matches"   # the gateway doesn't ask the scorer then
+                continue
+            s = v.get("support") or {}
+            method = s.get("method") or None
+            return {"outcome": "answered" if method and not method.startswith("error:") else "scorer did not answer", "status": v["status"],
+                    "method": method, "verdict": s.get("verdict"), "score": s.get("score"), "job_id": jid, "source_id": sid}
+    return {"outcome": "not measured", "reason": why}
+
+
 def job_engines(j):
     q, rows, misread = env("QUERY", "python 3.14 free threading"), [], []
     for e in [x.strip() for x in env("ENGINES", "bing,brave,yahoo,duckduckgo,google").split(",") if x.strip()]:
@@ -480,8 +544,12 @@ def job_engines(j):
     bad = [r for r in rows if r["status"] not in ("ok", "partial") or not r["results"]]
     sent = alert({"job": "engines", "status": "failing", "summary": "SerpVet engines: %s failing%s" % (", ".join(r["engine"] for r in bad), note),
                   "failing": bad, "checked": len(rows)}) if bad else "nothing_to_send"
-    j.save("engines.json", {"rows": rows, "misread": len(misread), "alert": sent})
-    return {"rows": rows, "failing": len(bad), "misread": len(misread), "alert": sent}
+    try:   # after the alert, and only reported: it changes neither the alert nor the exit code
+        scorer = citation_scorer(j)
+    except Exception as e:  # an unreadable file or an answer of another shape
+        scorer = {"outcome": "not measured", "reason": type(e).__name__}
+    j.save("engines.json", {"rows": rows, "misread": len(misread), "alert": sent, "citation_scorer": scorer})
+    return {"rows": rows, "failing": len(bad), "misread": len(misread), "alert": sent, "citation_scorer": scorer}
 
 
 _INPUT = re.compile(r"<input\b[^>]*>", re.I)

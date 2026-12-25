@@ -167,3 +167,11 @@ test('a named open engine that fails says why: SearXNG\'s reason and retry time 
   assert.equal(r.engines.brave.reason, 'upstream_rate_limited');
   assert.equal(r.engines.brave.retry_at, '2026-11-30T22:30:00.000Z');
 });
+
+test('a paused Google says why and when it is asked again, from its last attempt', async () => {
+  const answer = { status: 'engine_unavailable', results: [], retry_after_s: 7200, attempts: [{ provider: 'browser', status: 'engine_cooldown', retry_after_s: 7200 }] };
+  const reg = new SearchRegistry({ providers: createProviders({ google: { search: async () => answer } }) });
+  const before = Date.now(), g = (await reg.search({ query: 'acme roadster', engines: ['google'] })).engines.google;
+  assert.equal(g.state, 'failed'); assert.equal(g.reason, 'engine_cooldown');
+  const wait = Date.parse(g.retry_at) - before; assert.ok(wait >= 7200000 && wait < 7260000, g.retry_at);
+});

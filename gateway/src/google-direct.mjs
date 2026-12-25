@@ -91,7 +91,7 @@ export class GoogleDirectSearch {
     // the cooldown, the day's count and the captcha count survive a restart, so a redeploy can't re-arm a blocked route
     this.stateFile = stateFile; this.recent = []; this.blocksInARow = 0;
     if (stateFile) { try { const s = JSON.parse(readFileSync(stateFile, 'utf8'));
-      if (Number.isFinite(s.cooldownUntil)) this.cooldownUntil = s.cooldownUntil;
+      if (Number.isFinite(s.cooldownUntil)) this.cooldownUntil = Math.min(s.cooldownUntil, this.now() + 86400000);   // a damaged file can't pause it for longer than a day
       if (typeof s.day === 'string' && Number.isInteger(s.used) && s.used >= 0) { this.day = s.day; this.used = s.used; }
       if (Number.isInteger(s.captcha) && s.captcha >= 0) this.counters.captcha = s.captcha;
       if (Number.isInteger(s.blocksInARow) && s.blocksInARow >= 0) this.blocksInARow = s.blocksInARow;
@@ -103,11 +103,12 @@ export class GoogleDirectSearch {
       writeFileSync(tmp, JSON.stringify({ cooldownUntil: this.cooldownUntil, day: this.day, used: this.used, captcha: this.counters.captcha, blocksInARow: this.blocksInARow, recent: this.recent }));
       renameSync(tmp, this.stateFile); } catch {}
   }
-  // Google refused with a captcha or a challenge. Each refusal in a row doubles the pause, up to a day: asking a blocked
-  // route again every hour only adds refusals. A results page ends the row.
+  // Google refused with a captcha or a challenge. Each refusal in a row doubles the pause, up to 20 hours: asking a blocked
+  // route again every hour only adds refusals, and a check at the same time each day still gets to ask. A results page
+  // ends the row. A longer configured pause is kept as it is.
   #blocked() {
     this.counters.captcha++; this.blocksInARow++;
-    const pause = Math.max(this.policy.cooldownMs, Math.min(86400000, this.policy.cooldownMs * 2 ** Math.min(this.blocksInARow - 1, 20)));
+    const pause = Math.max(this.policy.cooldownMs, Math.min(72000000, this.policy.cooldownMs * 2 ** Math.min(this.blocksInARow - 1, 20)));
     this.cooldownUntil = this.now() + pause; this.#persist();
   }
   #answered() { if (this.blocksInARow) { this.blocksInARow = 0; this.#persist(); } }
@@ -202,6 +203,7 @@ export class GoogleDirectSearch {
         r = await res.json().catch(() => ({}));
         if (res.status === 429 || r.status === 'busy') r = { status: 'busy' };
       } catch { r = { status: signal?.aborted ? 'cancelled' : 'transport_error' }; }
+      if (r.status === 'unrecognised_page' && r.page?.challenge_text === true) r.status = 'challenge';
       if (r.status === 'captcha' || r.status === 'challenge') { this.#blocked(); return fail('engine_blocked', { reason: r.status === 'captcha' ? 'captcha_or_consent' : 'challenge' }); }
       if (signedIn && r.status === 'not_signed_in') { this.signedIn.result('not_signed_in'); this.counters.failed++; return fail('session_expired'); }
       if (r.status !== 'ok') { this.counters.failed++; return fail('engine_unavailable', { reason: String(r.status || 'unknown').slice(0, 40), ...(r.page ? { page: { title: String(r.page.title || '').slice(0, 120), path: String(r.page.path || '').slice(0, 80) } } : {}) }); }
@@ -264,7 +266,7 @@ export class GoogleDirectSearch {
     this.counters.links_resolved += stats.resolved + stats.decoded; this.counters.links_unresolved += stats.unresolved;
     // a link still unresolved keeps its place under the address the page showed for it, marked as not exact, instead of
     // being dropped (a capture with every link unresolved would otherwise come back empty). Never a Google address.
-    this.#answered();
+    if (!(r.page?.challenge_text === true && !resolved.length)) this.#answered();
     let displayed = 0;
     const kept = resolved.map(x => (isGoogleRedirect(x.url) && x.display_url ? (displayed++, { ...x, url: x.display_url, link_kind: 'displayed', url_exact: false }) : x));
     const results = cleanResults(kept, 10);

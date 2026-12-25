@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs'; import { tmpdir } from 'node:os'; import { join } from 'node:path';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'; import { tmpdir } from 'node:os'; import { join } from 'node:path';
 import { plannerPolicy, parsePlan, ResearchPlanner } from '../src/local-planner.mjs';
 import { byparrPolicy, ClearanceManager, ClearanceReader, domainOf, htmlToText } from '../src/byparr-clearance.mjs';
 import { googleDirectPolicy, GoogleDirectSearch, cleanResults } from '../src/google-direct.mjs';
@@ -105,7 +105,7 @@ test('google: captcha -> cooldown; daily limit', async () => {
   const g2 = new GoogleDirectSearch({ policy: googleDirectPolicy({ RESEARCH_GOOGLE_DIRECT_DAILY_LIMIT: '1', RESEARCH_GOOGLE_DIRECT_INTERVAL_MS: '5000' }), now: () => t, fetchImpl: async () => serpOk });
   await g2.search({ query: 'a' }); t += 6000; assert.equal((await g2.search({ query: 'b' })).status, 'daily_limit');
 });
-test('google: refusals in a row double the pause up to a day, across a restart; a results page resets it', async () => {
+test('google: refusals in a row double the pause up to 20 hours, across a restart; a results page resets it', async () => {
   const H = 3600000, dir = mkdtempSync(join(tmpdir(), 'gd-')), stateFile = join(dir, 'direct.json');
   let t = 1e12, answer = { status: 'captcha' }, asked = 0;
   const make = (env = {}) => new GoogleDirectSearch({ policy: googleDirectPolicy(env), now: () => t, stateFile, fetchImpl: async () => { asked++; return answer === serpOk ? serpOk : json(200, answer); } });
@@ -117,11 +117,33 @@ test('google: refusals in a row double the pause up to a day, across a restart; 
     if (i === 2) g = make();   // a redeploy keeps the row
     t += again.retry_after_s * 1000 - 1000; assert.equal((await g.search({ query: 'early' })).status, 'engine_cooldown'); t += 2000;
   }
-  assert.deepEqual(pauses, [1, 2, 4, 8, 16, 24, 24]); assert.equal(asked, 7); assert.equal(g.status().blocks_in_a_row, 7);
+  assert.deepEqual(pauses, [1, 2, 4, 8, 16, 20, 20]); assert.equal(asked, 7); assert.equal(g.status().blocks_in_a_row, 7);
   answer = { status: 'failed' }; assert.equal((await g.search({ query: 'down' })).status, 'engine_unavailable'); assert.equal(g.status().blocks_in_a_row, 7); t += 21000;   // no answer says nothing about the block
   answer = serpOk; assert.equal((await g.search({ query: 'back' })).status, 'ok'); assert.equal(g.status().blocks_in_a_row, 0); assert.equal(make().status().blocks_in_a_row, 0); t += 21000;
   answer = { status: 'captcha' }; await g.search({ query: 'new' }); assert.equal((await g.search({ query: 'x' })).retry_after_s, 3600);
   assert.equal(g.status().cooldown_until, new Date(t + H).toISOString());
+  rmSync(dir, { recursive: true, force: true });
+});
+test('google: every way Google refuses counts, in search and AI Mode, and an AI Mode answer ends the row', async () => {
+  let t = 1e12, answer; const g = new GoogleDirectSearch({ policy: googleDirectPolicy({}), now: () => t, fetchImpl: async () => json(200, answer) });
+  const page = { title: 'Google', path: '/search', challenge_text: true };
+  const refusals = [['aiMode', { status: 'captcha' }], ['aiMode', { status: 'unrecognised_page', page }], ['search', { status: 'ok', html: '<html><body><div id="main"></div></body></html>', results: [], page }]];
+  for (const [i, [how, a]] of refusals.entries()) {
+    answer = a; assert.equal((await g[how]({ query: 'q' + i })).status, 'engine_blocked', how + i); assert.equal(g.status().blocks_in_a_row, i + 1);
+    const wait = (await g.search({ query: 'x' })).retry_after_s; assert.equal(wait, 3600 * 2 ** i); t += wait * 1000 + 1;
+  }
+  answer = { status: 'unrecognised_page', page: { ...page, challenge_text: false } }; assert.equal((await g.aiMode({ query: 'odd' })).status, 'engine_unavailable'); assert.equal(g.status().blocks_in_a_row, 3); t += 21000;
+  answer = { status: 'ok', results: [], page }; await g.search({ query: 'no html' }); assert.equal(g.status().blocks_in_a_row, 3); t += 21000;
+  answer = { status: 'ok', mode: 'ai_mode', html: readFileSync(new URL('./fixtures/answers/ai-mode-synthetic.html', import.meta.url), 'utf8') };
+  assert.equal((await g.aiMode({ query: 'back' })).status, 'ok'); assert.equal(g.status().blocks_in_a_row, 0);
+});
+test('google: a damaged state file neither breaks the status nor pauses for more than a day', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'gd-')), stateFile = join(dir, 'direct.json'), t = 1e12;
+  for (const cooldownUntil of [1e300, t + 400 * 86400000]) {
+    writeFileSync(stateFile, JSON.stringify({ cooldownUntil, blocksInARow: 'x' }));
+    const s = new GoogleDirectSearch({ policy: googleDirectPolicy({}), now: () => t, stateFile }).status();
+    assert.equal(s.cooldown_until, new Date(t + 86400000).toISOString()); assert.equal(s.blocks_in_a_row, 0);
+  }
   rmSync(dir, { recursive: true, force: true });
 });
 test('google: captcha -> one byparr clearance -> retry with cookies succeeds, labelled', async () => {

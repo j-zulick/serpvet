@@ -124,3 +124,94 @@ test('through the real document reader: image bytes in, the text read from them 
   const out = await new FirecrawlFallbackReader(new ExtendedReader({}, controller), fc).read('https://a.example/sign.png');
   assert.match(out.text, /Open 9 to 5/); assert.equal(out.coverage.mode, 'image_ocr');
 });
+
+// A PDF read only in part, with little text: another reader's answer replaces it only when it has more words.
+const partial = (text = '[Page 1; ocr]\nCity budget 2026, draft for comment', coverage = {}) => document('pdf_text_ocr', text, { truncated: true, pages: pages(10), total_pages: 40, ...coverage });
+const answers = (...list) => {   // one answer per reader: Firecrawl, then Camoufox; a string is an ok answer's text
+  const calls = [], tier = (name, a) => a === undefined ? null : { read: async () => { calls.push(name); return typeof a === 'string' ? { status: 'ok', markdown: a, title: null, final_url: 'https://a.example/x.pdf', http_status: 200, truncated: false } : a; } };
+  return { calls, read: native => new FirecrawlFallbackReader({ read: async () => native }, tier('firecrawl', list[0]), { camoufox: tier('camoufox', list[1]) }).read('https://a.example/x.pdf') };
+};
+test('a partly read PDF keeps its text when the other answers are a link, empty, punctuation, or have fewer words', async () => {
+  const link = '[city-budget-2026-draft-for-public-comment.pdf](https://a.example/files/city-budget-2026-draft-for-public-comment.pdf)';
+  for (const worse of ['![](https://a.example/' + 'long-name-'.repeat(20) + '.pdf)', link, 'https://a.example/' + 'long-name-'.repeat(20), '', '| - '.repeat(100), 'Cover']) {
+    const l = answers(worse, worse), native = partial(), out = await l.read(native);
+    assert.equal(out.text, native.text, worse); assert.deepEqual(out.coverage, native.coverage); assert.equal(out.content_hash, 'native');
+    assert.deepEqual(l.calls, ['firecrawl', 'camoufox']);
+    assert.deepEqual(out.limitations, ['worker note', 'firecrawl_fallback_unavailable:less_text', 'camoufox_fallback_unavailable:less_text']);
+  }
+});
+test('a partly read PDF: an answer with as many words does not replace the text, one with more does', async () => {
+  const native = partial('[Page 1; ocr]\nabcde 12345');
+  assert.equal((await answers('54321 edcba').read(native)).text, native.text);
+  const out = await answers('abcde 12345 x').read(native);
+  assert.equal(out.coverage.extractor, 'firecrawl'); assert.equal(out.coverage.escalation, 'native_thin'); assert.equal(out.text, 'abcde 12345 x');
+});
+test('a partly read PDF: when Firecrawl has less, Camoufox is still asked and used if it has more', async () => {
+  const l = answers('![](https://a.example/x.pdf)', 'chapter '.repeat(200)), out = await l.read(partial());
+  assert.deepEqual(l.calls, ['firecrawl', 'camoufox']); assert.equal(out.coverage.extractor, 'camoufox');
+  assert.ok(out.limitations.includes('firecrawl_fallback_unavailable:less_text'));
+});
+test('a PDF with a silent page keeps its text when the other answer is only a link', async () => {
+  const native = partial('[Page 1; pdf_text]\nScan cover', { truncated: false, pages: pages(3), total_pages: 3 });
+  assert.equal((await answers('![](https://a.example/x.pdf)').read(native)).text, native.text);
+});
+test('words in a link label count, the address does not', async () => {
+  const out = await answers('[Read the full city budget for the year 2026 with all chapters and tables](https://a.example/b)').read(partial());
+  assert.equal(out.coverage.extractor, 'firecrawl');
+});
+test('ordinary thin pages, and PDFs with no words read, still take a shorter answer', async () => {
+  assert.equal((await answers('ok').read(document('rendered_html', 'Loading, please wait'))).text, 'ok');
+  assert.equal((await answers('ok').read(partial('[Page 1; ocr]\n| _'))).text, 'ok');
+});
+test('a partly read PDF: a fallback that ended on a private address is refused, whatever its text', async () => {
+  const fc = { read: async () => ({ status: 'ok', markdown: 'x', final_url: 'http://10.0.0.1/', http_status: 200 }) };
+  await assert.rejects(new FirecrawlFallbackReader({ read: async () => partial() }, fc, { urlCheck: async u => !u.includes('10.0.0.1') }).read('https://a.example/x.pdf'), e => e.code === 'blocked_url');
+});
+test('a partly read PDF: long addresses count on neither side', async () => {
+  const out = await answers('Budget 2026 for the city').read(partial('[Page 1; ocr]\nBudget https://a.example/' + 'x'.repeat(100)));
+  assert.equal(out.coverage.extractor, 'firecrawl');
+});
+test('a partly read PDF: a link that only names the file, in any form, does not replace the text', async () => {
+  for (const link of ['[City budget 2026 draft for public comment final.pdf](https://a.example/b.pdf)',
+    '[city-budget-2026-draft-for-public-comment-(1).pdf](https://a.example/city-budget-2026-draft-for-public-comment-(1).pdf)',
+    '[![City budget 2026 draft for public comment and review](https://a.example/i.png)](https://a.example/b.pdf)']) {
+    const out = await answers(link, link).read(partial());
+    assert.equal(out.text, partial().text, link);
+    assert.deepEqual(out.limitations.slice(1), ['firecrawl_fallback_unavailable:less_text', 'camoufox_fallback_unavailable:less_text']);
+  }
+});
+test('a partly read PDF: a block page or an error keeps its own note, and Camoufox is still asked', async () => {
+  const ok = { status: 'ok', title: null, final_url: 'https://a.example/x.pdf', truncated: false };
+  for (const [a, note] of [[{ ...ok, markdown: 'Access denied', http_status: 200 }, 'blocked_by_site'], [{ ...ok, markdown: 'Not here', http_status: 404 }, 'http_404']]) {
+    const l = answers(a, { status: 'failed', outcome: 'timeout' }), out = await l.read(partial());
+    assert.deepEqual(out.limitations.slice(1), ['firecrawl_fallback_unavailable:' + note, 'camoufox_fallback_unavailable:timeout']);
+    assert.deepEqual(l.calls, ['firecrawl', 'camoufox']);
+  }
+  const gone = await answers('![](https://a.example/x.pdf)', { ...ok, markdown: 'x', http_status: 404 }).read(partial());
+  assert.ok(gone.limitations.includes('camoufox_fallback_unavailable:http_404'));
+});
+test('a partly read PDF: stopping during Firecrawl keeps the text and asks nobody else', async () => {
+  const stop = new AbortController(); let asked = false;
+  const fc = { read: async () => { stop.abort(); return { status: 'ok', markdown: '![](https://a.example/x.pdf)', final_url: 'https://a.example/x.pdf', http_status: 200 }; } };
+  const out = await new FirecrawlFallbackReader({ read: async () => partial() }, fc, { camoufox: { read: async () => { asked = true; } } }).read('https://a.example/x.pdf', stop.signal);
+  assert.equal(out.text, partial().text); assert.ok(out.limitations.includes('firecrawl_fallback_unavailable:less_text')); assert.equal(asked, false);
+});
+test('a partly read PDF: Camoufox ending on a private address is refused after Firecrawl had less', async () => {
+  const tier = (markdown, final_url) => ({ read: async () => ({ status: 'ok', markdown, final_url, http_status: 200 }) });
+  const reader = new FirecrawlFallbackReader({ read: async () => partial() }, tier('x', 'https://a.example/x.pdf'), { camoufox: tier('x', 'http://10.0.0.1/'), urlCheck: async u => !u.includes('10.0.0.1') });
+  await assert.rejects(reader.read('https://a.example/x.pdf'), e => e.code === 'blocked_url');
+});
+test('counting words stays fast on long, broken markup', async () => {
+  for (const unit of ['[', '![', '[a](', '[a](b', '](', '[a ', '(', 'https://', '[a](()', '[a](b(c)']) {
+    const start = performance.now(); await answers(unit.repeat(Math.ceil(200000 / unit.length))).read(partial());
+    assert.ok(performance.now() - start < 1000, unit);
+  }
+});
+test('the clearance step leaves words read from an image or PDF alone when only another reader was blocked', async () => {
+  const { ClearanceReader } = await import('../src/byparr-clearance.mjs');
+  const calls = [], manager = { readWithClearance: async () => { calls.push('reuse'); return { status: 'ok', text: 'x', title: null, final_url: 'https://a.example/x.pdf', http_status: 200 }; }, solve: async () => { calls.push('solve'); return { status: 'failed' }; } };
+  const note = ['firecrawl_fallback_unavailable:blocked_by_site'];
+  const kept = { ...partial(), limitations: note }, web = { ...document('rendered_html', 'Loading'), limitations: note };
+  assert.equal((await new ClearanceReader({ read: async () => kept }, manager).read('https://a.example/x.pdf')).text, kept.text); assert.deepEqual(calls, []);
+  assert.equal((await new ClearanceReader({ read: async () => web }, manager).read('https://a.example/')).text, 'x'); assert.deepEqual(calls, ['reuse']);
+});

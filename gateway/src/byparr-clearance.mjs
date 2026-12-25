@@ -3,6 +3,7 @@
 // until expiry, and reuses them through the Camoufox service. Strict per-domain and daily limits. Results are labelled clearance=byparr.
 import { createHash } from 'node:crypto';
 import { looksBlocked } from './camoufox-reader.mjs';
+import { documentText } from './firecrawl-fallback.mjs';
 
 export function byparrPolicy(env = {}) {
   const flag = env.RESEARCH_BYPARR_ENABLED ?? 'false';
@@ -85,6 +86,7 @@ export class ClearanceReader {
   async read(url, signal, options = {}) {
     const r = await this.inner.read(url, signal, options);
     if (!this.manager || signal?.aborted || !isBlockedResult(r)) return r;
+    if (documentText(r).found) return r;   // the site gave us the image or PDF and its words were read: only another reader was blocked
     let u; try { u = new URL(url); } catch { return r; }
     if (!['http:', 'https:'].includes(u.protocol) || (u.port && !['80', '443'].includes(u.port)) || u.username || u.password) return r;
     // Phase 7.2: re-check right before handing the URL to a browser that has no address policy of its own (Byparr),

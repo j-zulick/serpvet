@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.1.5] - 2026-12-25
+
+Follows up on the limit noted in 1.1.4.
+
+### Fixed
+
+- **A partly read PDF keeps its text unless another reader has more.** When SerpVet read only part of a PDF and got under
+  400 characters, any answer from Firecrawl or Camoufox replaced it, even a bare link. The answer now needs more letters
+  and digits than the text SerpVet read. Pictures, web addresses and links that only name a file don't count.
+- The step that gets past a site's check page no longer replaces words already read from an image or PDF.
+
+An answer that is longer but worse, such as the frame of a PDF viewer, still wins, and one that is better but shorter now
+loses.
+
 ## [1.1.4] - 2026-12-25
 
 One fix to page reading.

@@ -162,6 +162,8 @@ test('words in a link label count, the address does not', async () => {
 test('ordinary thin pages, and PDFs with no words read, still take a shorter answer', async () => {
   assert.equal((await answers('ok').read(document('rendered_html', 'Loading, please wait'))).text, 'ok');
   assert.equal((await answers('ok').read(partial('[Page 1; ocr]\n| _'))).text, 'ok');
+  // The word count is for PDFs only: a page that shows just a picture may still be answered with that picture's link.
+  assert.equal((await answers('![](https://a.example/x.png)').read(document('rendered_html', 'Loading'))).coverage.extractor, 'firecrawl');
 });
 test('a partly read PDF: a fallback that ended on a private address is refused, whatever its text', async () => {
   const fc = { read: async () => ({ status: 'ok', markdown: 'x', final_url: 'http://10.0.0.1/', http_status: 200 }) };

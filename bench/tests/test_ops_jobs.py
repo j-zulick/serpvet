@@ -21,16 +21,26 @@ class Fake(BaseHTTPRequestHandler):
     hooks = []
     billed = False
     refuse = False
+    hook_status = 204
+    search = None   # engine-check tests: {engine: answer}; an int is an HTTP status, "drop" closes the connection
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["content-length"])))
         Fake.calls.append(body)
         if self.path == "/hook":
             Fake.hooks.append(body)
-            self.send_response(204); self.end_headers(); return
+            self.send_response(Fake.hook_status); self.end_headers(); return
         if Fake.refuse:
             self.send_response(403); self.send_header("content-length", "0"); self.end_headers(); return
         a = body.get("arguments", {})
+        if Fake.search is not None and body.get("tool") == "search":
+            out = Fake.search[a["engines"][0]]
+            if out == "drop":
+                return   # no answer at all: the server closes the connection
+            data = b"{}" if isinstance(out, int) else json.dumps(out).encode()
+            self.send_response(out if isinstance(out, int) else 200)
+            self.send_header("content-type", "application/json"); self.send_header("content-length", str(len(data))); self.end_headers()
+            self.wfile.write(data); return
         if self.path == "/mcp":
             m = body.get("method")
             modern = self.headers.get("mcp-protocol-version") == "2026-07-28"
@@ -108,6 +118,8 @@ class OpsJobsTest(unittest.TestCase):
         Fake.calls = []
         Fake.hooks = []
         Fake.refuse = False
+        Fake.hook_status = 204
+        Fake.search = None
 
     def tearDown(self):
         self.srv.shutdown()
@@ -272,6 +284,85 @@ class OpsJobsTest(unittest.TestCase):
         rows = json.loads(p.stdout[p.stdout.index("{"):])["rows"]
         self.assertEqual(rows[0]["location_shown"], {"place": "Pittsburgh, PA", "basis": "footer"})
         self.assertNotIn("location_shown", rows[1], "engines without a page shape get no location_shown key")
+
+    # What the gateway answers when every row an engine gave was dropped as off topic.
+    @staticmethod
+    def misread(engine, reason="off_topic_dropped:10", status="answered_another_query", results=()):
+        return {"status": "failed", "results": list(results), "engines": {engine: {"status": status, "state": "failed", "reason": reason}}}
+
+    # An open search, with the engines that found each row (None: a row without ranks).
+    @staticmethod
+    def found_by(*ranks):
+        return {"status": "ok", "results": [{"url": "https://%d.example/" % i, **({} if r is None else {"ranks": r})} for i, r in enumerate(ranks)]}
+
+    def check_engines(self, search, code=0, hook=True, **env):
+        Fake.search, Fake.calls, Fake.hooks = search, [], []
+        url = {"ALERT_WEBHOOK": "http://127.0.0.1:%d/hook" % self.srv.server_port} if hook else {}
+        p = self.run_job(JOB="engines", ENGINES=",".join(k for k in search if k != "searxng"), GAP="0", QUERY="acme roadster", **url, **env)
+        self.assertEqual(p.returncode, code, p.stdout + p.stderr)
+        out = json.JSONDecoder().raw_decode(p.stdout[p.stdout.index("{"):])[0]
+        extra = [c["arguments"] for c in Fake.calls if c.get("tool") == "search" and c["arguments"]["engines"] == ["searxng"]]
+        return out, (Fake.hooks[-1] if Fake.hooks else None), extra
+
+    def test_engines_says_whether_a_normal_search_covers_an_engine_that_answered_another_query(self):
+        y, b = {"yahoo": 1}, {"bing": 1}
+        works = "SerpVet engines: bing failing (bing answered another query; a normal search still works through yahoo)"
+        thin = "SerpVet engines: bing failing (bing answered another query; a normal search did not fill up either)"
+        for name, answer, covered, summary in [
+                ("another engine filled it", self.found_by(y, y, y), ["yahoo"], works),
+                ("two rows are too few", self.found_by(y, y), [], thin),
+                ("only the misread engine", self.found_by(b, b, b), [], thin),
+                ("both engines", self.found_by({**b, **y}, {**b, **y}, {**b, **y}), ["yahoo"], works),
+                ("only two of three rows from another engine", self.found_by(y, y, b), [], thin),
+                ("no engine named", self.found_by({"searxng": 1}, {"searxng": 2}, {"searxng": 3}), [], thin),
+                ("ranks missing", self.found_by(None, None, None), [], thin),
+                ("refused", 403, [], thin),
+                ("failed", {"status": "failed", "results": []}, [], thin),
+                ("connection dropped", "drop", [], thin)]:
+            with self.subTest(name):
+                out, sent, extra = self.check_engines({"bing": self.misread("bing"), "searxng": answer})
+                self.assertEqual((out["failing"], out.get("misread")), (1, 1), "still failing, still alerted")
+                self.assertEqual(sent["summary"], summary)
+                self.assertEqual([(r["engine"], r["misread"], r["covered_by"], r["reason"]) for r in sent["failing"]],
+                                 [("bing", True, covered, "off_topic_dropped:10")])
+                self.assertEqual(len(extra), 1)
+
+    def test_engines_asks_once_for_all_misread_engines_and_leaves_other_failures_alone(self):
+        limited = {"status": "failed", "results": [],
+                   "engines": {"brave": {"status": "failed", "state": "failed", "reason": "upstream_rate_limited", "retry_at": "t9"}}}
+        out, sent, extra = self.check_engines({"bing": self.misread("bing"), "brave": limited, "searxng": self.found_by(*[{"yahoo": 1}] * 3)})
+        self.assertEqual([r["engine"] for r in sent["failing"]], ["bing", "brave"])
+        self.assertEqual((sent["failing"][1]["reason"], sent["failing"][1]["retry_at"]), ("upstream_rate_limited", "t9"))
+        self.assertNotIn("misread", sent["failing"][1])
+        self.assertEqual((out["failing"], out.get("misread")), (2, 1))
+        both = self.found_by(*[{"bing": 1, "brave": 1}] * 3)
+        out, sent, extra = self.check_engines({"bing": self.misread("bing"), "brave": self.misread("brave"), "searxng": both}, LOCATION="Austin, TX")
+        self.assertEqual(extra, [{"query": "acme roadster", "engines": ["searxng"], "location": "Austin, TX"}], "one extra call for both")
+        self.assertEqual([r["covered_by"] for r in sent["failing"]], [[], []], "a misread engine never counts as cover")
+        self.assertEqual(out["misread"], 2)
+
+    def test_engines_asks_nothing_more_when_no_engine_was_misread(self):
+        row = {"url": "https://a.example/"}
+        for name, answer, failing in [
+                ("fine", {"status": "ok", "results": [row]}, 0),
+                ("text before the reason", self.misread("bing", reason="x off_topic_dropped:3"), 1),
+                ("no number", self.misread("bing", reason="off_topic_dropped:"), 1),
+                ("the status YaCy gives", self.misread("bing", status="no_results"), 1),
+                ("some rows were kept", {**self.misread("bing", results=[row]), "status": "ok"}, 0)]:
+            with self.subTest(name):
+                out, sent, extra = self.check_engines({"bing": answer, "searxng": self.found_by(*[{"yahoo": 1}] * 3)})
+                self.assertEqual((extra, out["failing"], out.get("misread")), ([], failing, 0))
+                self.assertNotIn("misread", out["rows"][0])
+                self.assertEqual(sorted(out), ["alert", "failing", "misread", "rows"])
+                if failing:
+                    self.assertEqual(sent["summary"], "SerpVet engines: bing failing")
+
+    def test_engines_still_fails_the_run_when_the_alert_about_a_misread_engine_was_not_delivered(self):
+        search = {"bing": self.misread("bing"), "searxng": self.found_by(*[{"yahoo": 1}] * 3)}
+        for hook in (False, True):   # no webhook set, then one that answers 500
+            Fake.hook_status = 500
+            out, _, _ = self.check_engines(search, code=1, hook=hook)
+            self.assertEqual((out["failing"], out.get("misread")), (1, 1))
 
     def test_aicited_writes_one_file_per_topic_with_one_google_search_each_and_no_answer_engine(self):
         exp = os.path.join(self.d, "exports")

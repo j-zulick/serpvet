@@ -10,7 +10,7 @@ All notable changes to this project are documented here. The format follows
 
 - **The weekly drift check says which questions it could not measure.** A question Google didn't answer is `not_measured`,
   with the reason, and is never counted as changed. That now includes an empty answer and a capture missing from the
-  history, where two older captures used to be compared. The counts and the alert name them.
+  history, where two older captures used to be compared. Each one fails the run, and the alert gives its reason.
 - **The weekly drift check takes a long list in turns.** It asks at most 4 questions a week (`DRIFT_PER_RUN`; 0 asks all),
   because the gateway allows 6 Google searches an hour. Eight questions are each measured every two weeks. The output
   lists the ones waiting for their week.

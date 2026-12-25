@@ -1,4 +1,5 @@
 """Tests for ops_jobs.py: a local fake gateway records calls; synthetic data only."""
+import datetime
 import json
 import os
 import subprocess
@@ -69,7 +70,7 @@ class Fake(BaseHTTPRequestHandler):
         elif body["tool"] == "serp" and a.get("action") == "capture" and a["query"] in Fake.captures:
             out = Fake.captures[a["query"]]
         elif body["tool"] == "serp" and a.get("action") == "capture":
-            out = {"status": "ok", "condition": "desktop/signed_out", "left_out": {"bing": "not_asked"},
+            out = {"status": "ok", "condition": "desktop/signed_out", "search_id": 2, "results": [{"url": "https://a.example/1"}], "left_out": {"bing": "not_asked"},
                    "engines": {"google": {"status": "ok", "blocks": {"ad": 0, "local_pack": 1, "sponsored_listings": 1, "knowledge_panel": 0},
                                           "extraction": "parser", "page_shape": {"layout": "rso", "title_links": 7, "headings": ["Places"]}}}}
         elif body["tool"] == "research_status":
@@ -305,20 +306,29 @@ class OpsJobsTest(unittest.TestCase):
             "no reason": {"status": "failed", "results": [], "engines": {"google": {"status": "engine_unavailable", "state": "failed"}}},
             "nothing found": {"status": "no_results", "results": [], "search_id": 3, "engines": {"google": {"status": "no_results"}}},
             "not saved": {"status": "ok", "results": [{"url": "https://a.example/1"}], "search_id": 9, "engines": {"google": {"status": "ok"}}},
+            "no id": {"status": "ok", "results": [{"url": "https://a.example/1"}], "engines": {"google": {"status": "ok"}}},
             "good": {"status": "ok", **page, "engines": {"google": {"status": "ok"}}}}
         code, out, rows = self.drift(QUERIES=";;;".join(Fake.captures), DRIFT_PER_RUN="0")
         self.assertEqual({q: (r["status"], r["reason"]) for q, r in rows.items() if q != "good"},
                          {"refused": ("not_measured", "engine_cooldown"), "no reason": ("not_measured", "engine_unavailable"),
-                          "nothing found": ("not_measured", "no_results"), "not saved": ("not_measured", "capture_not_in_history")})
+                          "nothing found": ("not_measured", "no_results"), "not saved": ("not_measured", "capture_not_in_history"), "no id": ("not_measured", "capture_not_saved")})
         self.assertEqual(rows["refused"]["retry_at"], "t9")
         self.assertFalse([q for q, r in rows.items() if q != "good" and "top10_overlap" in r])
-        self.assertEqual((out["checked"], out["measured"], out["not_measured"], out["changed"]), (5, 1, 4, 1))
-        self.assertEqual([h["summary"] for h in Fake.hooks if h["status"] == "changed"], ["SerpVet drift: 1 of 1 measured queries changed, 4 not measured"])
-        self.assertEqual(code, 1, "a question Google was not able to answer still fails the run")
+        self.assertEqual((out["checked"], out["measured"], out["not_measured"], out["changed"]), (6, 1, 5, 1))
+        self.assertEqual([h["summary"] for h in Fake.hooks if h["status"] == "changed"], ["SerpVet drift: 1 of 1 measured queries changed, 5 not measured"])
+        self.assertEqual(code, 1)
+        self.assertEqual([h["failing"] for h in Fake.hooks if h["status"] == "failing"],
+                         [["refused: engine_cooldown", "no reason: engine_unavailable", "nothing found: no_results", "not saved: capture_not_in_history", "no id: capture_not_saved"]])
+
+    def test_drift_that_measured_nothing_fails_and_alerts(self):
+        Fake.captures = {"empty": {"status": "no_results", "results": [], "search_id": 3, "engines": {"google": {"status": "no_results"}}}}
+        code, out, _ = self.drift(QUERIES="empty")
+        self.assertEqual((code, out["measured"]), (1, 0))
+        self.assertEqual([(h["status"], h["failing"]) for h in Fake.hooks], [("failing", ["empty: no_results"])])
 
     def test_drift_takes_a_long_list_in_turns_and_says_what_waits(self):
         qs = ["q%d" % i for i in range(1, 9)]
-        day = ops_jobs.datetime.date
+        day = datetime.date
         first, second = ops_jobs.this_weeks(qs, 4, day(2026, 12, 28)), ops_jobs.this_weeks(qs, 4, day(2027, 1, 4))
         self.assertEqual((first, second), (qs[4:], qs[:4]))
         self.assertEqual(ops_jobs.this_weeks(qs, 4, day(2027, 1, 3)), first, "the same turn all week, Monday to Sunday")
@@ -326,7 +336,7 @@ class OpsJobsTest(unittest.TestCase):
         self.assertEqual(ops_jobs.this_weeks(qs[:4], 4, day(2026, 12, 28)), qs[:4], "a short list runs whole")
         self.assertEqual(ops_jobs.this_weeks(qs, 0, day(2026, 12, 28)), qs, "0: no turns")
         nine = qs + ["q9"]
-        turns = [ops_jobs.this_weeks(nine, 4, day(2026, 12, 28) + ops_jobs.datetime.timedelta(weeks=w)) for w in range(3)]
+        turns = [ops_jobs.this_weeks(nine, 4, day(2026, 12, 28) + datetime.timedelta(weeks=w)) for w in range(3)]
         self.assertEqual(sorted(q for t in turns for q in t), nine)
         self.assertTrue(all(len(t) <= 4 for t in turns))
         _, out, rows = self.drift(QUERIES=";;;".join(qs))

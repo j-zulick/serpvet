@@ -21,7 +21,7 @@ summary. The client token is read from TOKEN_FILE and never printed. Standard li
                   capture: top-10 overlap, pages that came and went, AI Overview change, and the blocks the new page showed
                   (map pack, listings, ads, panels: the capture's non-zero left_out counts). Alerts when overlap falls below
                   DRIFT_MIN_OVERLAP (default 0.6) or the AI Overview appears or disappears. A query Google didn't answer
-                  is "not_measured", with the reason, and never counts as changed. Longer lists take turns: DRIFT_PER_RUN
+                  is "not_measured", with the reason: it never counts as changed, and it fails the run. Longer lists take turns: DRIFT_PER_RUN
                   queries a week (default 4, because the gateway allows 6 Google searches an hour; 0 = all at once)
     JOB=mcp       the MCP endpoint, read-only: server/discover and tools/list on protocol 2026-07-28 (no initialize), then a
                   2025-era initialize and tools/list; reports versions, resultType and tool counts
@@ -383,10 +383,13 @@ def job_drift(j):
             continue
         blocks = page_blocks(cap if "engines" in cap else (cap.get("captured") or [{}])[0])   # what the page showed besides organic results
         page = dict(g.get("page_shape") or {}, extraction=g.get("extraction"), links=g.get("link_resolution")) if g.get("page_shape") or g.get("extraction") else None   # links: opaque result links resolved / dropped   # page shape (signed out) and which extraction ran
-        hist = j.call("serp", {"action": "history", "query": q, "limit": 20, "with_results": True}).get("searches") or []   # history rows carry results only when asked
+        hist = j.call("serp", {"action": "history", "query": q, "limit": 20, "with_results": True}).get("searches")   # history rows carry results only when asked
         got = {"results": len(item.get("results") or []), "stored_id": item.get("search_id")}   # what the capture itself returned
+        if item.get("search_id") is None or hist is None:
+            not_measured("capture_not_saved" if item.get("search_id") is None else "history_unavailable")
+            continue
         same = [h for h in hist if h.get("device") == "desktop" and h.get("session") == "signed_out" and h.get("results")][:2]
-        if item.get("search_id") is not None and (not same or same[0].get("id") != item["search_id"]):
+        if not same or same[0].get("id") != item["search_id"]:
             not_measured("capture_not_in_history")
             continue
         if len(same) < 2:
@@ -1052,8 +1055,9 @@ def problems(name, result):
         return [p for r in result for p in unless(r.get("query"), r.get("status"), ("ok", "partial", "no_saved_searches"))] or ([] if result else ["no queries"])
     if name == "drift":
         unsent = ["%d changed, alert %s" % (result["changed"], result["alert"])] if result.get("changed") and not str(result.get("alert")).startswith("sent_2") else []
-        unread = ["%s: %s" % (r.get("query"), r["reason"]) for r in result["rows"] if r.get("reason") == "capture_not_in_history"]
-        return [p for r in result["rows"] for p in unless(r.get("query"), r.get("capture"), OK_SEARCH)] + unread + unsent + ([] if result["rows"] else ["no queries"])
+        # every unmeasured question fails the run with its reason, an empty answer too: Google's page may have changed
+        return [p for r in result["rows"] for p in (["%s: %s" % (r.get("query"), r["reason"])] if r.get("status") == "not_measured"
+                                                    else unless(r.get("query"), r.get("capture"), OK_SEARCH))] + unsent + ([] if result["rows"] else ["no queries"])
     if name == "engines":   # a delivered alert is this job's signal: an engine can be refused for weeks
         return ["%d failing, alert %s" % (result["failing"], result["alert"])] if result.get("failing") and not str(result.get("alert")).startswith("sent_2") else []
     return []   # crawl, mcp, gsc and site fail on their own; peek prints a file

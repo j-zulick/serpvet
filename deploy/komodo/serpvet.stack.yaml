@@ -17,6 +17,7 @@
 #        CRAWLEE_URL=                                     a crawlee-server, for the crawl tools
 #        RESEARCH_SUPPORT_NLI_URL=                        a claim-support scorer
 #        RESEARCH_SUPPORT_JEV_ENABLED=false               a billed second check when that scorer is unsure (docs/EVIDENCE.md)
+#        RESEARCH_BYPARR_ENABLED=false                    Byparr, an extra tier for pages behind a challenge (docs/ARCHITECTURE.md)
 #        RESEARCH_WORKER_SOCKET= / RESEARCH_BROKER_SOCKET=  the render / PDF / OCR extractor, with SERPVET_EXTRACTOR_DIR
 #   4. Deploy. Komodo shows the gateway and app as healthy when /healthz answers.
 # Upgrade: change the version in the three image lines, Deploy, wait for "healthy".
@@ -81,6 +82,7 @@ services:
       RESEARCH_BROWSER_FALLBACK_ENGINES: google              # asked when the open engines come back weak
       RESEARCH_CAMOUFOX_ENABLED: "true"
       RESEARCH_CAMOUFOX_URL: http://camoufox-reader:8790
+      RESEARCH_BYPARR_ENABLED: ${RESEARCH_BYPARR_ENABLED:-false}   # Byparr, for pages behind a challenge: only the stack Environment turns it on; a line in provider.env no longer does
       RESEARCH_ALLOWED_HOSTS: ${RESEARCH_ALLOWED_HOSTS:-localhost,127.0.0.1,gateway}
       CRAWLEE_URL: ${CRAWLEE_URL:-}
       CRAWLEE_TOKEN_FILE: /run/secrets/crawl.token

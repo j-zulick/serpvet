@@ -14,6 +14,9 @@ All notable changes to this project are documented here. The format follows
 - **The daily engine check reports which citation scorer answers.** It re-checks one citation saved by an earlier run and
   gives the scorer's `method`, verdict and status. It starts no research job, and a saved source that is gone reads as
   "not measured".
+- **The Komodo stack keeps Byparr off unless its Environment turns it on.** A `RESEARCH_BYPARR_ENABLED` line in
+  `provider.env` no longer counts there. With it off, a page or Google search stopped by a challenge is reported as
+  blocked and Byparr no longer tries to clear it. To keep Byparr on, set `RESEARCH_BYPARR_ENABLED=true` in the stack Environment.
 
 ### Security
 

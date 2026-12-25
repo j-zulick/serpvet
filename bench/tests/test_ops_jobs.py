@@ -23,6 +23,7 @@ class Fake(BaseHTTPRequestHandler):
     refuse = False
     hook_status = 204
     search = None   # engine-check tests: {engine: answer}; an int is an HTTP status, "drop" closes the connection
+    saved = None    # citation-scorer tests: {job id or (job id, source id): answer}, same special answers
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["content-length"])))
@@ -33,8 +34,9 @@ class Fake(BaseHTTPRequestHandler):
         if Fake.refuse:
             self.send_response(403); self.send_header("content-length", "0"); self.end_headers(); return
         a = body.get("arguments", {})
-        if Fake.search is not None and body.get("tool") == "search":
-            out = Fake.search[a["engines"][0]]
+        if (Fake.search is not None and body.get("tool") == "search") or (Fake.saved is not None and body.get("tool") in ("research_report", "verify")):
+            out = (Fake.search[a["engines"][0]] if body["tool"] == "search" else
+                   Fake.saved.get(a["job_id"] if body["tool"] == "research_report" else (a["job_id"], a["source_id"]), {"status": "job_not_found", "error": True}))
             if out == "drop":
                 return   # no answer at all: the server closes the connection
             data = b"{}" if isinstance(out, int) else json.dumps(out).encode()
@@ -120,6 +122,7 @@ class OpsJobsTest(unittest.TestCase):
         Fake.refuse = False
         Fake.hook_status = 204
         Fake.search = None
+        Fake.saved = None
 
     def tearDown(self):
         self.srv.shutdown()
@@ -355,7 +358,7 @@ class OpsJobsTest(unittest.TestCase):
                 out, sent, extra = self.check_engines({"bing": answer, "searxng": self.found_by(*[{"yahoo": 1}] * 3)})
                 self.assertEqual((extra, out["failing"], out.get("misread")), ([], failing, 0))
                 self.assertNotIn("misread", out["rows"][0])
-                self.assertEqual(sorted(out), ["alert", "failing", "misread", "rows"])
+                self.assertEqual(sorted(out), ["alert", "citation_scorer", "failing", "misread", "rows"])
                 if failing:
                     self.assertEqual(sent["summary"], "SerpVet engines: bing failing")
 
@@ -365,6 +368,120 @@ class OpsJobsTest(unittest.TestCase):
             Fake.hook_status = 500
             out, _, _ = self.check_engines(search, code=1, hook=hook)
             self.assertEqual((out["failing"], out.get("misread")), (1, 1))
+
+    JOB_A, JOB_B = "rj_" + "a" * 24, "rj_" + "b" * 24
+    QUOTE = "The roadster weighs 900 kilograms."
+
+    # A finished report: one citation per source, and what the page guard said about each source (None: never guarded).
+    def report(self, **guards):
+        return {"status": "ok", "report": {
+            "findings": [{"claim": "Synthetic claim.", "citations": [{"source_id": s, "quote": self.QUOTE}]} for s in guards],
+            "sources": [{"source_id": s, **({"guard": {"status": g}} if g else {})} for s, g in guards.items()]}}
+
+    @staticmethod
+    def verified(method="nli:synthetic/model", verdict="supported", quote="present_at_locator", cleaned_ok=True):
+        return {"status": "ok", "quote": {"status": quote}, "integrity": {"cleaned_ok": cleaned_ok},
+                "support": {"verdict": verdict, "score": 0.99 if method else None, "method": method}}
+
+    def check_scorer(self, saved, files=None, answer=None, code=0):
+        """One engine check with a saved run in OUT_DIR; returns the scorer's part, the whole result and the calls it made."""
+        for name, text in (files or {"auto-1/export-json.json": json.dumps({"job_id": self.JOB_A})}).items():
+            os.makedirs(os.path.dirname(os.path.join(self.d, name)), exist_ok=True)
+            with open(os.path.join(self.d, name), "w") as f:
+                f.write(text)
+        Fake.saved = saved
+        out, sent, _ = self.check_engines({"yahoo": answer or {"status": "ok", "results": [{"url": "https://a.example/"}]}}, code=code)
+        self.assertEqual({c["tool"] for c in Fake.calls if "tool" in c} - {"search", "research_report", "verify"}, set(), "nothing that starts a job or a model")
+        return out["citation_scorer"], out, [c["arguments"] for c in Fake.calls if c.get("tool") == "verify"]
+
+    def test_engines_reports_which_scorer_answered_for_a_guarded_source(self):
+        got, out, asked = self.check_scorer({self.JOB_A: self.report(S1=None, S2="blocked", S3="ok"), (self.JOB_A, "S3"): self.verified()})
+        self.assertEqual(got, {"outcome": "answered", "status": "ok", "method": "nli:synthetic/model", "verdict": "supported", "score": 0.99,
+                               "job_id": self.JOB_A, "source_id": "S3"})
+        self.assertEqual(asked, [{"job_id": self.JOB_A, "source_id": "S3", "quote": self.QUOTE, "claim": self.QUOTE, "check_live": False}],
+                         "only the guarded source, with no live page read")
+        run = [d for d in os.listdir(self.d) if d.startswith("engines-")][0]
+        with open(os.path.join(self.d, run, "engines.json")) as f:
+            self.assertEqual(json.load(f)["citation_scorer"], got)
+
+    def test_engines_says_when_the_scorer_did_not_answer(self):
+        for name, method in [("no method", None), ("empty method", ""), ("scorer error", "error:nli_http_500")]:
+            with self.subTest(name):
+                got, out, _ = self.check_scorer({self.JOB_A: self.report(S1="ok"), (self.JOB_A, "S1"): self.verified(method, "unreviewed")})
+                self.assertEqual((got["outcome"], got["status"], got["method"], got["verdict"]), ("scorer did not answer", "ok", method or None, "unreviewed"))
+                self.assertEqual((out["failing"], out["alert"]), (0, "nothing_to_send"), "reported, not alerted")
+
+    def test_engines_never_reads_a_missing_source_as_a_scorer_result(self):
+        gone, one = {"status": "source_not_found", "error": True}, self.report(S1="ok")
+        for name, saved in [
+                ("job gone", {}),
+                ("source gone", {self.JOB_A: one, (self.JOB_A, "S1"): gone}),
+                ("quote gone", {self.JOB_A: one, (self.JOB_A, "S1"): self.verified(None, "unreviewed", quote="missing")}),
+                ("saved copy damaged", {self.JOB_A: one, (self.JOB_A, "S1"): self.verified(None, "unreviewed", cleaned_ok=False)}),
+                ("no guarded source", {self.JOB_A: self.report(S1=None, S2="unavailable")}),
+                ("report refused", {self.JOB_A: 403}),
+                ("report dropped", {self.JOB_A: "drop"}),
+                ("verify refused", {self.JOB_A: one, (self.JOB_A, "S1"): 429}),
+                ("report of another shape", {self.JOB_A: {"status": "ok", "report": {"findings": ["x"], "sources": 3}}})]:
+            with self.subTest(name):
+                got, out, _ = self.check_scorer(saved)
+                self.assertEqual((got["outcome"], sorted(got)), ("not measured", ["outcome", "reason"]))
+                self.assertTrue(got["reason"])
+                self.assertEqual((out["failing"], out["alert"]), (0, "nothing_to_send"))
+
+    def test_engines_with_no_saved_job_asks_the_gateway_nothing(self):
+        got, _, asked = self.check_scorer({}, files={"check-1/check.json": "{}", "auto-1/notes.txt": self.JOB_A})
+        self.assertEqual((got, asked), ({"outcome": "not measured", "reason": "no saved research job"}, []))
+        self.assertEqual({c["tool"] for c in Fake.calls}, {"search"})
+
+    def test_engines_tries_the_next_saved_source_and_the_next_job(self):
+        saved = {self.JOB_A: self.report(S1="ok"), (self.JOB_A, "S1"): {"status": "source_not_found", "error": True},
+                 self.JOB_B: self.report(S4="ok", S5="ok"), (self.JOB_B, "S4"): self.verified(quote="missing"), (self.JOB_B, "S5"): self.verified()}
+        got, _, asked = self.check_scorer(saved, files={"run1-1/results.jsonl": json.dumps({"job_id": self.JOB_A}) + "\n" + json.dumps({"job_id": self.JOB_B})})
+        self.assertEqual((got["outcome"], got["job_id"], got["source_id"]), ("answered", self.JOB_B, "S5"))
+        self.assertEqual(len(asked), 3)
+
+    def test_the_scorer_check_moves_on_from_a_report_that_is_gone_and_stops_at_its_limits(self):
+        both = {"auto-1/a.json": json.dumps([self.JOB_A, self.JOB_B])}
+        got, _, _ = self.check_scorer({self.JOB_B: self.report(S1="ok"), (self.JOB_B, "S1"): self.verified()}, files=both)
+        self.assertEqual((got["outcome"], got["job_id"]), ("answered", self.JOB_B))
+        gone = {"status": "source_not_found", "error": True}
+        got, _, asked = self.check_scorer({self.JOB_A: self.report(**{"S%d" % i: "ok" for i in range(1, 9)}), **{(self.JOB_A, "S%d" % i): gone for i in range(1, 9)}},
+                                          files={"auto-1/a.json": json.dumps(self.JOB_A)})
+        self.assertEqual((got, len(asked)), ({"outcome": "not measured", "reason": "verify: source_not_found"}, 5))
+        got, _, _ = self.check_scorer({}, files={"auto-1/a.json": json.dumps(["rj_%024x" % i for i in range(50)])})
+        self.assertEqual((got["reason"], sum(c.get("tool") == "research_report" for c in Fake.calls)), ("research_report: job_not_found", 40))
+
+    def test_the_scorer_check_has_a_time_limit_and_runs_after_the_rows_are_saved(self):
+        os.makedirs(os.path.join(self.d, "auto-1"))
+        with open(os.path.join(self.d, "auto-1", "a.json"), "w") as f:
+            f.write(json.dumps(self.JOB_A))
+        j = ops_jobs.Job("engines", "http://127.0.0.1:%d" % self.srv.server_port, "t", os.path.join(self.d, "engines-1"), self.tok)
+        self.assertEqual(ops_jobs.citation_scorer(j, seconds=-1), {"outcome": "not measured", "reason": "out of time"})
+        self.assertEqual(Fake.calls, [])
+        os.makedirs(j.out)
+        real, seen = ops_jobs.citation_scorer, []
+
+        def stopped(job):
+            with open(os.path.join(job.out, "engines.json")) as f:
+                seen.append(json.load(f))
+            raise KeyboardInterrupt
+        ops_jobs.citation_scorer = stopped
+        try:
+            os.environ.update(ENGINES="yahoo", GAP="0")
+            self.assertRaises(KeyboardInterrupt, ops_jobs.job_engines, j)
+        finally:
+            ops_jobs.citation_scorer = real
+            del os.environ["ENGINES"], os.environ["GAP"]
+        self.assertEqual([r["engine"] for r in seen[0]["rows"]], ["yahoo"])
+
+    def test_the_scorer_check_changes_neither_the_alert_nor_the_exit_code(self):
+        silent = {self.JOB_A: self.report(S1="ok"), (self.JOB_A, "S1"): self.verified(None, "unreviewed")}
+        got, out, _ = self.check_scorer(silent, answer={"status": "failed", "results": []})
+        self.assertEqual((got["outcome"], out["failing"], Fake.hooks[-1]["summary"]), ("scorer did not answer", 1, "SerpVet engines: yahoo failing"))
+        self.assertNotIn("citation_scorer", Fake.hooks[-1])
+        tools = [c.get("tool", "alert") for c in Fake.calls]
+        self.assertLess(tools.index("alert"), tools.index("verify"), "the alert never waits for the scorer")
 
     def test_aicited_writes_one_file_per_topic_with_one_google_search_each_and_no_answer_engine(self):
         exp = os.path.join(self.d, "exports")

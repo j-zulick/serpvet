@@ -15,6 +15,11 @@ All notable changes to this project are documented here. The format follows
   gives the scorer's `method`, verdict and status. It starts no research job, and a saved source that is gone reads as
   "not measured".
 
+### Security
+
+- **The scorer image has a current setuptools (84.2.1).** The old one, and the copies of wheel and jaraco.context inside it,
+  each had a published high advisory. The scorer doesn't appear to use them while it runs. CI now checks the built image.
+
 ## [1.1.5] - 2026-12-25
 
 Follows up on the limit noted in 1.1.4.

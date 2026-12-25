@@ -170,6 +170,26 @@ jobs:
               print(claim, got["verdict"], got["entail"], got["contradict"])
               assert got["verdict"] == verdict, f"expected {verdict}"
           PY
+      # setuptools carries its own copies of wheel and jaraco.context, so look at every installed copy, not only the top ones.
+      - name: NLI scorer has no outdated install tools
+        if: ${{ matrix.image == 'services/nli-scorer' }}
+        run: |
+          docker run --rm -i --network none "ci-${{ strategy.job-index }}" python - <<'PY'
+          import pathlib, sysconfig
+          from email.parser import HeaderParser
+          from packaging.version import Version
+          # first versions without a known high advisory: GHSA-5rjg-fvgr-3xxf, GHSA-8rrh-rw8j-w5fx, GHSA-58pv-8j8x-9vj2
+          least = {"setuptools": "78.1.1", "wheel": "0.46.2", "jaraco.context": "6.1.0"}
+          found, old = set(), []
+          for f in pathlib.Path(sysconfig.get_paths()["purelib"]).rglob("*.dist-info/METADATA"):
+              m = HeaderParser().parsestr(f.read_text(errors="replace"))
+              name = m["Name"].lower().replace("_", ".")
+              if name in least:
+                  found.add(name); print(name, m["Version"], f.parent)
+                  if Version(m["Version"]) < Version(least[name]): old.append(f"{name} {m['Version']}")
+          assert "setuptools" in found, "setuptools not found: the check looks in the wrong place"
+          assert not old, f"outdated: {old}"
+          PY
 
   # Same matrix as release.yml, without pushing: proves every release image (incl. arm64) builds before a tag.
   # Runs on main only, since the arm64 builds are slow under emulation.

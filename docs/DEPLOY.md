@@ -110,7 +110,9 @@ How the pieces fit:
   as JSON (`source`, `job`, `status`, `summary`, `at`, `out` plus details); a job error, or a job that ends
   without the success it states (a refused call, a failed capture, a child script that observed nothing), also exits 1,
   so the Procedure run fails. When `JOB=drift` finds a
-  change or `JOB=engines` a failing engine, the run exits 1 only if the alert was not delivered. Drift captures send no location, so for place-dependent queries Google picks one per request:
+  change or `JOB=engines` a failing engine, the run exits 1 only if the alert was not delivered. A question
+  drift could not measure, an empty answer included, also fails the run. `JOB=drift` asks at most
+  `DRIFT_PER_RUN` questions a week (default 4) and takes a longer list in turns. Drift captures send no location, so for place-dependent queries Google picks one per request:
   listing pages for different towns can make two captures minutes apart share no page (seen live for
   "f-150 lariat fx4 for sale florida"). Read a low overlap on such queries as location churn, not a ranking change.
 - **A daily public-site check.** A third copy of the ops stack with a fixed Environment (`JOB=site`, `REF=main`,

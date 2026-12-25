@@ -318,6 +318,7 @@ class OpsJobsTest(unittest.TestCase):
                 ("no engine named", self.found_by({"searxng": 1}, {"searxng": 2}, {"searxng": 3}), [], thin),
                 ("ranks missing", self.found_by(None, None, None), [], thin),
                 ("failed", {"status": "failed", "results": []}, [], thin),
+                ("never ran", {"status": "operation_failed", "error": True}, [], unknown),
                 ("refused", 403, [], unknown),
                 ("connection dropped", "drop", [], unknown)]:
             with self.subTest(name):

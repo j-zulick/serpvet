@@ -447,7 +447,7 @@ def is_misread(row, info):
 def covering_engines(j, q, misread):
     """The other engines that fill an open search for q; [] when they don't, None when the search got no answer."""
     r = j.call("search", {"query": q, "engines": ["searxng"], "location": env("LOCATION", "none")})
-    if r.get("status") == "transport_error" or str(r.get("status")).startswith("http_"):
+    if r.get("error"):   # refused, dropped or never run; a search that ran and failed has no error field
         return None
     # A result's ranks say who found it. "searxng" there only means that the engine was not named.
     found = [set(x.get("ranks") or {}) - set(misread) - {"searxng"} for x in r.get("results") or []]

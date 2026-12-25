@@ -34,6 +34,8 @@ summary. The client token is read from TOKEN_FILE and never printed. Standard li
                   and asks for a short search plan for QUESTION, reporting status, time and the queries it proposed.
     JOB=engines   one search per engine in ENGINES (default bing,brave,yahoo,duckduckgo,google) for QUERY; alerts on an engine
                   that fails or returns nothing. Sends LOCATION (default "none": no location, not even Google's default).
+                  When an engine answered another query (all its results were dropped as off topic), one more search over
+                  the open engines shows whether a normal search still fills up, and the alert says which it is.
 
     JOB=answers   QUESTION asked of ANSWER_ENGINES (default chatgpt,perplexity,gemini; add google_ai_mode for Google AI Mode
                   from the server, inside the hourly Google cap) through serp action=answers, every citation checked against the
@@ -433,8 +435,26 @@ def job_crawl(j):
     return out
 
 
+COVERED = 3   # results other engines must have found for a normal search to count as filled
+
+
+def is_misread(row, info):
+    # The status counts too: YaCy gives the same reason with no_results when its own index holds nothing that fits.
+    return not row["results"] and info.get("status") == "answered_another_query" \
+        and bool(re.fullmatch(r"off_topic_dropped:\d+", str(info.get("reason") or "")))
+
+
+def covering_engines(j, q, misread):
+    """The other engines that fill an open search for q; [] when they don't, or when it can't be asked."""
+    r = j.call("search", {"query": q, "engines": ["searxng"], "location": env("LOCATION", "none")})
+    # A result's ranks say who found it. "searxng" there only means that the engine was not named.
+    found = [set(x.get("ranks") or {}) - set(misread) - {"searxng"} for x in r.get("results") or []]
+    found = [f for f in found if f]
+    return sorted(set().union(*found)) if len(found) >= COVERED else []
+
+
 def job_engines(j):
-    q, rows = env("QUERY", "python 3.14 free threading"), []
+    q, rows, misread = env("QUERY", "python 3.14 free threading"), [], []
     for e in [x.strip() for x in env("ENGINES", "bing,brave,yahoo,duckduckgo,google").split(",") if x.strip()]:
         r = j.call("search", {"query": q, "engines": [e], "location": env("LOCATION", "none")})   # plain by default: no default location
         info = (r.get("engines") or {}).get(e) or {}
@@ -444,12 +464,22 @@ def job_engines(j):
                      "top": [x.get("url") for x in (r.get("results") or [])[:3]],
                      **({"location_shown": (info.get("page_shape") or {}).get("location_shown", info.get("location_shown"))}
                         if "location_shown" in (info.get("page_shape") or {}) or "location_shown" in info else {})})
+        if is_misread(rows[-1], info):
+            misread.append(e)
         time.sleep(int(env("GAP", "5")))
+    note = ""
+    if misread:   # one more search for all of them: does a normal search still work without them?
+        covered = covering_engines(j, q, misread)
+        for r in rows:
+            if r["engine"] in misread:
+                r.update(misread=True, covered_by=covered)
+        note = " (%s answered another query; %s)" % (", ".join(misread), "a normal search still works through " + ", ".join(covered)
+                                                     if covered else "a normal search did not fill up either")
     bad = [r for r in rows if r["status"] not in ("ok", "partial") or not r["results"]]
-    sent = alert({"job": "engines", "status": "failing", "summary": "SerpVet engines: %s failing" % ", ".join(r["engine"] for r in bad),
+    sent = alert({"job": "engines", "status": "failing", "summary": "SerpVet engines: %s failing%s" % (", ".join(r["engine"] for r in bad), note),
                   "failing": bad, "checked": len(rows)}) if bad else "nothing_to_send"
-    j.save("engines.json", {"rows": rows, "alert": sent})
-    return {"rows": rows, "failing": len(bad), "alert": sent}
+    j.save("engines.json", {"rows": rows, "misread": len(misread), "alert": sent})
+    return {"rows": rows, "failing": len(bad), "misread": len(misread), "alert": sent}
 
 
 _INPUT = re.compile(r"<input\b[^>]*>", re.I)

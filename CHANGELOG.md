@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **The daily engine check says more when an engine answers another query.** `JOB=engines` still reports the engine as
+  failing. It now makes one more search over the open engines and adds whether a normal search still fills up, and through
+  which engines.
+
 ## [1.1.5] - 2026-12-25
 
 Follows up on the limit noted in 1.1.4.

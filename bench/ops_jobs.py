@@ -486,11 +486,13 @@ def guarded_quotes(rep):
             if c.get("source_id") in ok and 12 <= len(c.get("quote") or "") <= 600]
 
 
-def citation_scorer(j, tries=5):
+def citation_scorer(j, tries=5, seconds=120):
     """Which citation scorer answers? Re-checks one saved, guarded citation: no research job, no live read. The quote is
     its own claim, so a working scorer has an easy question. A source that can't be checked is "not measured"."""
-    why = "no saved research job"
+    why, end = "no saved research job", time.monotonic() + seconds
     for jid in saved_job_ids(os.path.dirname(j.out)):
+        if time.monotonic() > end:
+            return {"outcome": "not measured", "reason": "out of time"}
         r = j.call("research_report", {"job_id": jid}, timeout=60)
         if r.get("status") in GONE:
             why = "research_report: %s" % r["status"]
@@ -500,7 +502,7 @@ def citation_scorer(j, tries=5):
         quotes = guarded_quotes(r.get("report") or {})
         why = why if quotes else "no guarded source with a quote"
         for sid, quote in quotes:
-            if not tries:
+            if not tries or time.monotonic() > end:
                 return {"outcome": "not measured", "reason": why}
             tries -= 1
             v = j.call("verify", {"job_id": jid, "source_id": sid, "quote": quote, "claim": quote, "check_live": False}, timeout=60)
@@ -544,11 +546,13 @@ def job_engines(j):
     bad = [r for r in rows if r["status"] not in ("ok", "partial") or not r["results"]]
     sent = alert({"job": "engines", "status": "failing", "summary": "SerpVet engines: %s failing%s" % (", ".join(r["engine"] for r in bad), note),
                   "failing": bad, "checked": len(rows)}) if bad else "nothing_to_send"
+    saved = {"rows": rows, "misread": len(misread), "alert": sent}
+    j.save("engines.json", saved)   # kept even if the run is stopped during the next check
     try:   # after the alert, and only reported: it changes neither the alert nor the exit code
         scorer = citation_scorer(j)
     except Exception as e:  # an unreadable file or an answer of another shape
         scorer = {"outcome": "not measured", "reason": type(e).__name__}
-    j.save("engines.json", {"rows": rows, "misread": len(misread), "alert": sent, "citation_scorer": scorer})
+    j.save("engines.json", {**saved, "citation_scorer": scorer})
     return {"rows": rows, "failing": len(bad), "misread": len(misread), "alert": sent, "citation_scorer": scorer}
 
 

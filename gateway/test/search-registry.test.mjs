@@ -174,4 +174,10 @@ test('a paused Google says why and when it is asked again, from its last attempt
   const before = Date.now(), g = (await reg.search({ query: 'acme roadster', engines: ['google'] })).engines.google;
   assert.equal(g.state, 'failed'); assert.equal(g.reason, 'engine_cooldown');
   const wait = Date.parse(g.retry_at) - before; assert.ok(wait >= 7200000 && wait < 7260000, g.retry_at);
+  // the time belongs to the attempt that gave the reason; a good answer has neither
+  const run = async a => (await new SearchRegistry({ providers: createProviders({ google: { search: async () => a } }) }).search({ query: 'acme roadster', engines: ['google'] })).engines.google;
+  const other = await run({ ...answer, attempts: [...answer.attempts, { provider: 'serper', status: 'transport_error' }] });
+  assert.equal(other.reason, 'transport_error'); assert.equal(other.retry_at, undefined);
+  const good = await run({ status: 'ok', provider: 'serper', results: [{ url: 'https://a.com/acme-roadster', title: 'Acme roadster' }], attempts: [...answer.attempts, { provider: 'serper', status: 'ok', retry_after_s: 5 }] });
+  assert.equal(good.reason, undefined); assert.equal(good.retry_at, undefined);
 });

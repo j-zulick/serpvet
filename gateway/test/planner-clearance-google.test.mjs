@@ -137,6 +137,10 @@ test('google: every way Google refuses counts, in search and AI Mode, and an AI 
   answer = { status: 'ok', mode: 'ai_mode', html: readFileSync(new URL('./fixtures/answers/ai-mode-synthetic.html', import.meta.url), 'utf8') };
   assert.equal((await g.aiMode({ query: 'back' })).status, 'ok'); assert.equal(g.status().blocks_in_a_row, 0);
 });
+test('google: a configured pause above 20 hours is kept', async () => {
+  const g = new GoogleDirectSearch({ policy: googleDirectPolicy({ RESEARCH_GOOGLE_DIRECT_COOLDOWN_MS: '86400000' }), now: () => 1e12, fetchImpl: async () => json(200, { status: 'captcha' }) });
+  await g.search({ query: 'a' }); assert.equal((await g.search({ query: 'b' })).retry_after_s, 86400);
+});
 test('google: a damaged state file neither breaks the status nor pauses for more than a day', () => {
   const dir = mkdtempSync(join(tmpdir(), 'gd-')), stateFile = join(dir, 'direct.json'), t = 1e12;
   for (const cooldownUntil of [1e300, t + 400 * 86400000]) {

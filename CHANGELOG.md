@@ -12,8 +12,8 @@ All notable changes to this project are documented here. The format follows
   2, 4, 8, 16 and at most 20. A results page ends the row. The pause and the row survive a redeploy. The first pause is
   `RESEARCH_GOOGLE_DIRECT_COOLDOWN_MS`; one set above 20 hours stays as set. `research_status` shows `blocks_in_a_row` and
   `cooldown_until`. While Google is paused, automatic searches use the other engines.
-- **`search` says why Google was not asked.** The engine's entry now has a `reason` such as `engine_cooldown` and, when it
-  is known, `retry_at`. The daily engine check shows both.
+- **`search` says why Google was not asked.** When Google is paused or out of budget, the engine's entry now has a
+  `reason` such as `engine_cooldown` and, when it is known, `retry_at`. The daily engine check shows both.
 - **The daily engine check says more when an engine answers another query.** `JOB=engines` still reports the engine as
   failing. It now makes one more search over the open engines and adds whether a normal search still fills up, and through
   which engines.

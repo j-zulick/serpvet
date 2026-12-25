@@ -104,8 +104,8 @@ export class GoogleDirectSearch {
       renameSync(tmp, this.stateFile); } catch {}
   }
   // Google refused with a captcha or a challenge. Each refusal in a row doubles the pause, up to 20 hours: asking a blocked
-  // route again every hour only adds refusals, and a check at the same time each day still gets to ask. A results page
-  // ends the row. A longer configured pause is kept as it is.
+  // route again every hour only adds refusals, and a daily check can still ask, unless another search was refused shortly
+  // before it. A results page ends the row. A longer configured pause is kept as it is.
   #blocked() {
     this.counters.captcha++; this.blocksInARow++;
     const pause = Math.max(this.policy.cooldownMs, Math.min(72000000, this.policy.cooldownMs * 2 ** Math.min(this.blocksInARow - 1, 20)));

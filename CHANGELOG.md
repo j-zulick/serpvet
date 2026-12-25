@@ -16,7 +16,7 @@ All notable changes to this project are documented here. The format follows
   "not measured".
 - **The Komodo stack keeps Byparr off unless its Environment turns it on.** A `RESEARCH_BYPARR_ENABLED` line in
   `provider.env` no longer counts there. With it off, a page or Google search stopped by a challenge is reported as
-  blocked and nothing tries to clear it. To keep Byparr on, set `RESEARCH_BYPARR_ENABLED=true` in the stack Environment.
+  blocked and Byparr no longer tries to clear it. To keep Byparr on, set `RESEARCH_BYPARR_ENABLED=true` in the stack Environment.
 
 ### Security
 

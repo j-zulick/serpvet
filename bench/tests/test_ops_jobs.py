@@ -308,6 +308,7 @@ class OpsJobsTest(unittest.TestCase):
         y, b = {"yahoo": 1}, {"bing": 1}
         works = "SerpVet engines: bing failing (bing answered another query; a normal search still works through yahoo)"
         thin = "SerpVet engines: bing failing (bing answered another query; a normal search did not fill up either)"
+        unknown = "SerpVet engines: bing failing (bing answered another query; a normal search could not be checked)"
         for name, answer, covered, summary in [
                 ("another engine filled it", self.found_by(y, y, y), ["yahoo"], works),
                 ("two rows are too few", self.found_by(y, y), [], thin),
@@ -316,9 +317,9 @@ class OpsJobsTest(unittest.TestCase):
                 ("only two of three rows from another engine", self.found_by(y, y, b), [], thin),
                 ("no engine named", self.found_by({"searxng": 1}, {"searxng": 2}, {"searxng": 3}), [], thin),
                 ("ranks missing", self.found_by(None, None, None), [], thin),
-                ("refused", 403, [], thin),
                 ("failed", {"status": "failed", "results": []}, [], thin),
-                ("connection dropped", "drop", [], thin)]:
+                ("refused", 403, [], unknown),
+                ("connection dropped", "drop", [], unknown)]:
             with self.subTest(name):
                 out, sent, extra = self.check_engines({"bing": self.misread("bing"), "searxng": answer})
                 self.assertEqual((out["failing"], out.get("misread")), (1, 1), "still failing, still alerted")

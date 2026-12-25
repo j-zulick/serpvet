@@ -445,8 +445,10 @@ def is_misread(row, info):
 
 
 def covering_engines(j, q, misread):
-    """The other engines that fill an open search for q; [] when they don't, or when it can't be asked."""
+    """The other engines that fill an open search for q; [] when they don't, None when the search got no answer."""
     r = j.call("search", {"query": q, "engines": ["searxng"], "location": env("LOCATION", "none")})
+    if r.get("status") == "transport_error" or str(r.get("status")).startswith("http_"):
+        return None
     # A result's ranks say who found it. "searxng" there only means that the engine was not named.
     found = [set(x.get("ranks") or {}) - set(misread) - {"searxng"} for x in r.get("results") or []]
     found = [f for f in found if f]
@@ -472,9 +474,9 @@ def job_engines(j):
         covered = covering_engines(j, q, misread)
         for r in rows:
             if r["engine"] in misread:
-                r.update(misread=True, covered_by=covered)
-        note = " (%s answered another query; %s)" % (", ".join(misread), "a normal search still works through " + ", ".join(covered)
-                                                     if covered else "a normal search did not fill up either")
+                r.update(misread=True, covered_by=covered or [])
+        note = " (%s answered another query; a normal search %s)" % (", ".join(misread), "still works through " + ", ".join(covered) if covered
+                                                                     else "could not be checked" if covered is None else "did not fill up either")
     bad = [r for r in rows if r["status"] not in ("ok", "partial") or not r["results"]]
     sent = alert({"job": "engines", "status": "failing", "summary": "SerpVet engines: %s failing%s" % (", ".join(r["engine"] for r in bad), note),
                   "failing": bad, "checked": len(rows)}) if bad else "nothing_to_send"

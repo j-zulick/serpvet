@@ -16,6 +16,24 @@ const asResult = (url, r, escalation, extra = []) => ({ source_url: url, final_u
   content_hash: createHash('sha256').update(r.markdown).digest('hex'), text: r.markdown,
   limitations: ['extracted_by_' + r.extractor + '_fallback', ...(r.truncated ? [r.extractor + '_output_truncated'] : []), ...extra] });
 
+// Text the isolated worker read from an image or a PDF. Its bytes were checked to be that file, so words like "access
+// denied" in it are its content, not a block page. The worker starts each page that has text with "[Page 1; ocr]".
+const DOCUMENT_MODES = new Set(['image_ocr', 'pdf_text_ocr']);
+const PAGE_MARKER = /\[Page (\d+); [a-z_]+\]/;
+const hasWords = text => /[\p{L}\p{N}]/u.test(text);
+function documentText(result) {
+  const { mode, pages, truncated } = result?.coverage ?? {};
+  if (!DOCUMENT_MODES.has(mode) || typeof result.text !== 'string') return { found: false, complete: false };
+  const parts = result.text.split(PAGE_MARKER), withWords = new Set();   // [before, page, text, page, text, ...]
+  for (let i = 1; i < parts.length; i += 2) if (hasWords(parts[i + 1])) withWords.add(Number(parts[i]));
+  // An image's text has no better reader to go to: the others only return a link to the picture. A PDF is complete only
+  // when every page gave words; otherwise another reader may still find more.
+  const found = parts.some((part, i) => i % 2 === 0 && hasWords(part));
+  const complete = mode === 'image_ocr' ? found
+    : truncated === false && Array.isArray(pages) && pages.length > 0 && pages.every(p => withWords.has(p?.page));
+  return { found, complete };
+}
+
 // Reading ladder: native (HTTP / isolated render) -> Firecrawl -> Camoufox. Same read() contract as the base reader.
 export class FirecrawlFallbackReader {
   constructor(base, firecrawl, { minChars = 400, camoufox = null, urlCheck = null } = {}) { this.base = base; this.firecrawl = firecrawl; this.camoufox = camoufox; this.minChars = minChars; this.urlCheck = urlCheck; }
@@ -27,8 +45,9 @@ export class FirecrawlFallbackReader {
     if (signal?.aborted) { if (error) throw error; return result; }
     if (error && NEVER_ESCALATE.has(error.code)) throw error;
     const nativeText = result && typeof result.text === 'string' ? result.text : '';
-    const thin = result && nativeText.trim().length < this.minChars;
-    const blocked = result && looksBlocked(nativeText, result.title, result.coverage?.http_status ?? null);
+    const doc = documentText(result);
+    const thin = result && !doc.complete && nativeText.trim().length < this.minChars;
+    const blocked = result && !doc.found && looksBlocked(nativeText, result.title, result.coverage?.http_status ?? null);
     if (!error && !thin && !blocked) return result;
     let u; try { u = new URL(url); } catch { if (error) throw error; return result; }
     if (!['http:', 'https:'].includes(u.protocol) || (u.port && !['80', '443'].includes(u.port)) || u.username || u.password) { if (error) throw error; return result; }

@@ -59,6 +59,8 @@ class Fake(BaseHTTPRequestHandler):
         elif body["tool"] == "serp" and a.get("action") == "compare":
             out = {"status": "ok", "conditions": [{"search_id": 1}, {"search_id": 2}, {"search_id": 3}], "pages": PAGES,
                    "grid_url": "https://app.example/grid?query=" + a["query"]}
+        elif body["tool"] == "serp" and a.get("action") == "history" and a["query"] == "history down":
+            out = {"status": "failed", "error": True}
         elif body["tool"] == "serp" and a.get("action") == "history":
             # like the real tool: rows carry results only when with_results is asked for
             s1 = {"id": 2, "device": "desktop", "session": "signed_out", "fetched_at": "t2", "left_out": {"ai_overview": 1}}
@@ -307,18 +309,21 @@ class OpsJobsTest(unittest.TestCase):
             "nothing found": {"status": "no_results", "results": [], "search_id": 3, "engines": {"google": {"status": "no_results"}}},
             "not saved": {"status": "ok", "results": [{"url": "https://a.example/1"}], "search_id": 9, "engines": {"google": {"status": "ok"}}},
             "no id": {"status": "ok", "results": [{"url": "https://a.example/1"}], "engines": {"google": {"status": "ok"}}},
+            "history down": {"status": "ok", **page, "engines": {"google": {"status": "ok"}}},
             "good": {"status": "ok", **page, "engines": {"google": {"status": "ok"}}}}
         code, out, rows = self.drift(QUERIES=";;;".join(Fake.captures), DRIFT_PER_RUN="0")
         self.assertEqual({q: (r["status"], r["reason"]) for q, r in rows.items() if q != "good"},
                          {"refused": ("not_measured", "engine_cooldown"), "no reason": ("not_measured", "engine_unavailable"),
-                          "nothing found": ("not_measured", "no_results"), "not saved": ("not_measured", "capture_not_in_history"), "no id": ("not_measured", "capture_not_saved")})
+                          "nothing found": ("not_measured", "no_results"), "not saved": ("not_measured", "capture_not_in_history"), "no id": ("not_measured", "capture_not_saved"),
+                          "history down": ("not_measured", "history_unavailable")})
         self.assertEqual(rows["refused"]["retry_at"], "t9")
         self.assertFalse([q for q, r in rows.items() if q != "good" and "top10_overlap" in r])
-        self.assertEqual((out["checked"], out["measured"], out["not_measured"], out["changed"]), (6, 1, 5, 1))
-        self.assertEqual([h["summary"] for h in Fake.hooks if h["status"] == "changed"], ["SerpVet drift: 1 of 1 measured queries changed, 5 not measured"])
+        self.assertEqual((out["checked"], out["measured"], out["not_measured"], out["changed"]), (7, 1, 6, 1))
+        self.assertEqual([h["summary"] for h in Fake.hooks if h["status"] == "changed"], ["SerpVet drift: 1 of 1 measured queries changed, 6 not measured"])
         self.assertEqual(code, 1)
         self.assertEqual([h["failing"] for h in Fake.hooks if h["status"] == "failing"],
-                         [["refused: engine_cooldown", "no reason: engine_unavailable", "nothing found: no_results", "not saved: capture_not_in_history", "no id: capture_not_saved"]])
+                         [["refused: engine_cooldown", "no reason: engine_unavailable", "nothing found: no_results", "not saved: capture_not_in_history", "no id: capture_not_saved",
+                           "history down: history_unavailable"]])
 
     def test_drift_that_measured_nothing_fails_and_alerts(self):
         Fake.captures = {"empty": {"status": "no_results", "results": [], "search_id": 3, "engines": {"google": {"status": "no_results"}}}}

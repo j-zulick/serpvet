@@ -70,7 +70,8 @@ source, job, status ("changed", "failing" or "error"), summary (one line, usable
 and out (the run directory), plus the job's details. Nothing is sent when ALERT_WEBHOOK is empty. A job that
 could not run alerts "error" and exits 1. A job that ran but did not reach the success it states (see problems())
 alerts "failing", naming what failed, and exits 1. A finding is not a failure: when drift finds a change or engines a
-failing engine, the run exits 0 if the alert was delivered and 1 if it was not.
+failing engine, the run exits 0 if the alert was delivered and 1 if it was not. A query drift could not measure is a
+failure, an empty answer included.
 """
 import datetime
 import json

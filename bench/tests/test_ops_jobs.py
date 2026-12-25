@@ -24,6 +24,7 @@ class Fake(BaseHTTPRequestHandler):
     hook_status = 204
     search = None   # engine-check tests: {engine: answer}; an int is an HTTP status, "drop" closes the connection
     saved = None    # citation-scorer tests: {job id or (job id, source id): answer}, same special answers
+    captures = {}   # drift tests: {query: the capture's answer}
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["content-length"])))
@@ -65,6 +66,8 @@ class Fake(BaseHTTPRequestHandler):
                 s1["results"] = [{"url_key": "a.example/1"}, {"url_key": "z.example/9"}]
                 s0["results"] = [{"url_key": "a.example/1"}, {"url_key": "b.example/2"}]
             out = {"status": "ok", "searches": [s1, s0]}
+        elif body["tool"] == "serp" and a.get("action") == "capture" and a["query"] in Fake.captures:
+            out = Fake.captures[a["query"]]
         elif body["tool"] == "serp" and a.get("action") == "capture":
             out = {"status": "ok", "condition": "desktop/signed_out", "left_out": {"bing": "not_asked"},
                    "engines": {"google": {"status": "ok", "blocks": {"ad": 0, "local_pack": 1, "sponsored_listings": 1, "knowledge_panel": 0},
@@ -123,6 +126,7 @@ class OpsJobsTest(unittest.TestCase):
         Fake.hook_status = 204
         Fake.search = None
         Fake.saved = None
+        Fake.captures = {}
 
     def tearDown(self):
         self.srv.shutdown()
@@ -268,7 +272,7 @@ class OpsJobsTest(unittest.TestCase):
         self.assertIn('"top10_overlap": 0.333', p.stdout)
         self.assertEqual(Fake.hooks[-1]["job"], "drift")
         self.assertEqual(Fake.hooks[-1]["status"], "changed")
-        self.assertEqual(Fake.hooks[-1]["summary"], "SerpVet drift: 1 of 1 queries changed")
+        self.assertEqual(Fake.hooks[-1]["summary"], "SerpVet drift: 1 of 1 measured queries changed")
         self.assertTrue(Fake.hooks[-1]["out"].startswith(self.d) and Fake.hooks[-1]["at"].endswith("Z"))
         self.assertEqual(Fake.hooks[-1]["changed"][0]["came"], ["z.example/9"])
         self.assertEqual(Fake.hooks[-1]["changed"][0]["blocks"], {"local_pack": 1, "sponsored_listings": 1}, "non-zero block counts only")
@@ -287,6 +291,49 @@ class OpsJobsTest(unittest.TestCase):
         rows = json.loads(p.stdout[p.stdout.index("{"):])["rows"]
         self.assertEqual(rows[0]["location_shown"], {"place": "Pittsburgh, PA", "basis": "footer"})
         self.assertNotIn("location_shown", rows[1], "engines without a page shape get no location_shown key")
+
+    def drift(self, **env):
+        p = self.run_job(JOB="drift", ALERT_WEBHOOK="http://127.0.0.1:%d/hook" % self.srv.server_port, **env)
+        out = json.loads(p.stdout[p.stdout.index("{"):p.stdout.rindex("\n}") + 2])
+        return p.returncode, out, {r["query"]: r for r in out["rows"]}
+
+    def test_drift_a_question_google_did_not_answer_today_is_not_measured_and_never_changed(self):
+        # every question has two older captures that differ, so comparing those would report a change
+        page = {"results": [{"url": "https://a.example/1"}], "search_id": 2}
+        Fake.captures = {
+            "refused": {"status": "failed", "results": [], "engines": {"google": {"status": "engine_unavailable", "state": "failed", "reason": "engine_cooldown", "retry_at": "t9"}}},
+            "no reason": {"status": "failed", "results": [], "engines": {"google": {"status": "engine_unavailable", "state": "failed"}}},
+            "nothing found": {"status": "no_results", "results": [], "search_id": 3, "engines": {"google": {"status": "no_results"}}},
+            "not saved": {"status": "ok", "results": [{"url": "https://a.example/1"}], "search_id": 9, "engines": {"google": {"status": "ok"}}},
+            "good": {"status": "ok", **page, "engines": {"google": {"status": "ok"}}}}
+        code, out, rows = self.drift(QUERIES=";;;".join(Fake.captures), DRIFT_PER_RUN="0")
+        self.assertEqual({q: (r["status"], r["reason"]) for q, r in rows.items() if q != "good"},
+                         {"refused": ("not_measured", "engine_cooldown"), "no reason": ("not_measured", "engine_unavailable"),
+                          "nothing found": ("not_measured", "no_results"), "not saved": ("not_measured", "capture_not_in_history")})
+        self.assertEqual(rows["refused"]["retry_at"], "t9")
+        self.assertFalse([q for q, r in rows.items() if q != "good" and "top10_overlap" in r])
+        self.assertEqual((out["checked"], out["measured"], out["not_measured"], out["changed"]), (5, 1, 4, 1))
+        self.assertEqual([h["summary"] for h in Fake.hooks if h["status"] == "changed"], ["SerpVet drift: 1 of 1 measured queries changed, 4 not measured"])
+        self.assertEqual(code, 1, "a question Google was not able to answer still fails the run")
+
+    def test_drift_takes_a_long_list_in_turns_and_says_what_waits(self):
+        qs = ["q%d" % i for i in range(1, 9)]
+        day = ops_jobs.datetime.date
+        first, second = ops_jobs.this_weeks(qs, 4, day(2026, 12, 28)), ops_jobs.this_weeks(qs, 4, day(2027, 1, 4))
+        self.assertEqual((first, second), (qs[4:], qs[:4]))
+        self.assertEqual(ops_jobs.this_weeks(qs, 4, day(2027, 1, 3)), first, "the same turn all week, Monday to Sunday")
+        self.assertEqual(ops_jobs.this_weeks(qs, 4, day(2027, 1, 11)), first)
+        self.assertEqual(ops_jobs.this_weeks(qs[:4], 4, day(2026, 12, 28)), qs[:4], "a short list runs whole")
+        self.assertEqual(ops_jobs.this_weeks(qs, 0, day(2026, 12, 28)), qs, "0: no turns")
+        nine = qs + ["q9"]
+        turns = [ops_jobs.this_weeks(nine, 4, day(2026, 12, 28) + ops_jobs.datetime.timedelta(weeks=w)) for w in range(3)]
+        self.assertEqual(sorted(q for t in turns for q in t), nine)
+        self.assertTrue(all(len(t) <= 4 for t in turns))
+        _, out, rows = self.drift(QUERIES=";;;".join(qs))
+        self.assertEqual(len(rows), 4)
+        self.assertEqual(sorted(list(rows) + out["waiting_for_their_week"]), qs)
+        asked = [c["arguments"]["query"] for c in Fake.calls if c.get("tool") == "serp" and c["arguments"]["action"] == "capture"]
+        self.assertEqual(asked, list(rows))
 
     # What the gateway answers when every row an engine gave was dropped as off topic.
     @staticmethod

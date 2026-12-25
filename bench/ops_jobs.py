@@ -20,7 +20,9 @@ summary. The client token is read from TOKEN_FILE and never printed. Standard li
     JOB=drift     capture each query in QUERIES (or QFILE) on desktop, signed out, and compare it with that query's previous
                   capture: top-10 overlap, pages that came and went, AI Overview change, and the blocks the new page showed
                   (map pack, listings, ads, panels: the capture's non-zero left_out counts). Alerts when overlap falls below
-                  DRIFT_MIN_OVERLAP (default 0.6) or the AI Overview appears or disappears.
+                  DRIFT_MIN_OVERLAP (default 0.6) or the AI Overview appears or disappears. A query Google didn't answer
+                  is "not_measured", with the reason, and never counts as changed. Longer lists take turns: DRIFT_PER_RUN
+                  queries a week (default 4, because the gateway allows 6 Google searches an hour; 0 = all at once)
     JOB=mcp       the MCP endpoint, read-only: server/discover and tools/list on protocol 2026-07-28 (no initialize), then a
                   2025-era initialize and tools/list; reports versions, resultType and tool counts
     JOB=crawl     one page of CRAWL_URL through the crawl tool twice: plain HTTP, then rendered in a browser as CRAWL_DEVICE
@@ -70,6 +72,7 @@ could not run alerts "error" and exits 1. A job that ran but did not reach the s
 alerts "failing", naming what failed, and exits 1. A finding is not a failure: when drift finds a change or engines a
 failing engine, the run exits 0 if the alert was delivered and 1 if it was not.
 """
+import datetime
 import json
 import re
 import urllib.parse
@@ -335,6 +338,15 @@ def queries_from_env():
     return qs
 
 
+def this_weeks(qs, per_run, day):
+    """The part of a long list that is due in the week of `day` (Monday to Sunday), at most per_run questions, in turn."""
+    if per_run <= 0 or len(qs) <= per_run:
+        return qs
+    turns = -(-len(qs) // per_run)
+    turn = (day - datetime.date(1970, 1, 5)).days // 7 % turns   # weeks since a Monday
+    return qs[turn * per_run:(turn + 1) * per_run]
+
+
 def key_set(search, top=10):
     return [r.get("url_key") or r.get("url") for r in (search.get("results") or [])[:top]]
 
@@ -355,18 +367,28 @@ def ai_shown(search):
 
 def job_drift(j):
     floor, rows, changed = float(env("DRIFT_MIN_OVERLAP", "0.6")), [], []
-    for q in queries_from_env():
+    every = queries_from_env()
+    due = this_weeks(every, int(env("DRIFT_PER_RUN", "4")), datetime.datetime.now(datetime.timezone.utc).date())
+    for q in due:
         cap = j.call("serp", {"action": "capture", "query": q, "devices": ["desktop"], "sessions": ["signed_out"], "engines": ["google"]})
-        if cap.get("status") not in OK_SEARCH:   # two older captures would say nothing about today
-            rows.append({"query": q, "capture": cap.get("status"), "status": "capture_failed", "reason": cap.get("reason")})
-            continue
-        blocks = page_blocks(cap if "engines" in cap else (cap.get("captured") or [{}])[0])   # what the page showed besides organic results
         item = cap if "engines" in cap else (cap.get("captured") or [{}])[0]
         g = (item.get("engines") or {}).get("google") or {}
+        def not_measured(reason):   # two older captures would say nothing about today, so they are not compared
+            rows.append({"query": q, "capture": cap.get("status"), "status": "not_measured", "reason": reason, **({"retry_at": g["retry_at"]} if g.get("retry_at") else {})})
+        if cap.get("status") not in OK_SEARCH:
+            not_measured(cap.get("reason") or g.get("reason") or g.get("status") or cap.get("status"))
+            continue
+        if "results" in item and not item["results"]:
+            not_measured("no_results")
+            continue
+        blocks = page_blocks(cap if "engines" in cap else (cap.get("captured") or [{}])[0])   # what the page showed besides organic results
         page = dict(g.get("page_shape") or {}, extraction=g.get("extraction"), links=g.get("link_resolution")) if g.get("page_shape") or g.get("extraction") else None   # links: opaque result links resolved / dropped   # page shape (signed out) and which extraction ran
         hist = j.call("serp", {"action": "history", "query": q, "limit": 20, "with_results": True}).get("searches") or []   # history rows carry results only when asked
         got = {"results": len(item.get("results") or []), "stored_id": item.get("search_id")}   # what the capture itself returned
         same = [h for h in hist if h.get("device") == "desktop" and h.get("session") == "signed_out" and h.get("results")][:2]
+        if item.get("search_id") is not None and (not same or same[0].get("id") != item["search_id"]):
+            not_measured("capture_not_in_history")
+            continue
         if len(same) < 2:
             rows.append({"query": q, "capture": cap.get("status"), "status": "no_previous_capture", "blocks": blocks, "page": page, "got": got})
             continue
@@ -380,10 +402,15 @@ def job_drift(j):
         if (ov is not None and ov < floor) or row["ai_overview"]["before"] != row["ai_overview"]["now"]:
             changed.append(row)
         rows.append(row)
-    sent = alert({"job": "drift", "status": "changed", "summary": "SerpVet drift: %d of %d queries changed" % (len(changed), len(rows)),
-                  "changed": changed, "checked": len(rows)}) if changed else "nothing_to_send"
-    j.save("drift.json", {"rows": rows, "changed": len(changed), "alert": sent})
-    return {"checked": len(rows), "changed": len(changed), "alert": sent, "rows": rows}
+    missed = [r for r in rows if r.get("status") == "not_measured"]
+    counts = {"checked": len(rows), "measured": len(rows) - len(missed), "not_measured": len(missed), "changed": len(changed)}
+    waiting = [q for q in every if q not in due]
+    sent = alert({"job": "drift", "status": "changed", "summary": "SerpVet drift: %d of %d measured queries changed%s" % (
+                      len(changed), counts["measured"], ", %d not measured" % len(missed) if missed else ""),
+                  "changed": changed, "checked": len(rows), "not_measured": missed}) if changed else "nothing_to_send"
+    out = {**counts, "alert": sent, "waiting_for_their_week": waiting, "rows": rows}
+    j.save("drift.json", out)
+    return out
 
 
 def job_mcp(j):
@@ -1025,7 +1052,8 @@ def problems(name, result):
         return [p for r in result for p in unless(r.get("query"), r.get("status"), ("ok", "partial", "no_saved_searches"))] or ([] if result else ["no queries"])
     if name == "drift":
         unsent = ["%d changed, alert %s" % (result["changed"], result["alert"])] if result.get("changed") and not str(result.get("alert")).startswith("sent_2") else []
-        return [p for r in result["rows"] for p in unless(r.get("query"), r.get("capture"), OK_SEARCH)] + unsent + ([] if result["rows"] else ["no queries"])
+        unread = ["%s: %s" % (r.get("query"), r["reason"]) for r in result["rows"] if r.get("reason") == "capture_not_in_history"]
+        return [p for r in result["rows"] for p in unless(r.get("query"), r.get("capture"), OK_SEARCH)] + unread + unsent + ([] if result["rows"] else ["no queries"])
     if name == "engines":   # a delivered alert is this job's signal: an engine can be refused for weeks
         return ["%d failing, alert %s" % (result["failing"], result["alert"])] if result.get("failing") and not str(result.get("alert")).startswith("sent_2") else []
     return []   # crawl, mcp, gsc and site fail on their own; peek prints a file

@@ -8,9 +8,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Security
 
-- **The images no longer carry package managers they don't use.** npm, corepack and yarn are gone from the gateway and app
-  images, and pip from the browser service and scorer images. The base images' versions have published advisories, some
-  rated high. SerpVet doesn't call them while it runs. CI now checks that they are gone.
+- **The images no longer carry npm, corepack, yarn or pip.** The first three are gone from the gateway and app images, and
+  pip, with the copy Python keeps in `ensurepip`, from the browser service and scorer images. The base images' npm and pip
+  have published advisories; npm's include some rated high. SerpVet doesn't call them while it runs. CI now checks that
+  they are gone.
 
 ## [1.1.6] - 2026-12-26
 

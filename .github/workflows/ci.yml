@@ -181,13 +181,14 @@ jobs:
           # first versions without a known high advisory: GHSA-5rjg-fvgr-3xxf, GHSA-8rrh-rw8j-w5fx, GHSA-58pv-8j8x-9vj2
           least = {"setuptools": "78.1.1", "wheel": "0.46.2", "jaraco.context": "6.1.0"}
           found, old = set(), []
-          for f in pathlib.Path(sysconfig.get_paths()["purelib"]).rglob("*.dist-info/METADATA"):
+          root = pathlib.Path(sysconfig.get_paths()["purelib"])
+          for f in [*root.rglob("*.dist-info/METADATA"), *root.rglob("*.egg-info/PKG-INFO")]:
               m = HeaderParser().parsestr(f.read_text(errors="replace"))
-              name = m["Name"].lower().replace("_", ".")
+              name = m["Name"].lower().replace("_", ".").replace("-", ".")
               if name in least:
                   found.add(name); print(name, m["Version"], f.parent)
                   if Version(m["Version"]) < Version(least[name]): old.append(f"{name} {m['Version']}")
-          assert "setuptools" in found, "setuptools not found: the check looks in the wrong place"
+          assert found == set(least), f"not found: {set(least) - found}; the check looks in the wrong place"
           assert not old, f"outdated: {old}"
           PY
 

@@ -111,10 +111,26 @@ jobs:
         with:
           context: "${{ matrix.image }}"
           push: false
-          load: ${{ startsWith(matrix.image, 'services/') }}
+          load: true
           tags: ci-${{ strategy.job-index }}
           secrets: |
             github_token=${{ secrets.GITHUB_TOKEN }}
+      # The base images bring package managers with published flaws. Nothing uses them at run time, so they are removed.
+      - name: No package manager is left in the image
+        run: |
+          docker run --rm --network none --entrypoint sh "ci-${{ strategy.job-index }}" -c '
+            for c in npm npx corepack yarn yarnpkg pnpm pip pip3; do if command -v $c; then echo "$c is still there"; exit 1; fi; done
+            if command -v python; then python -c "import importlib.util as u, sys; sys.exit(any(u.find_spec(n) for n in (\"pip\", \"ensurepip\")))"; else node -e "process.exit(require(\"fs\").existsSync(\"/usr/local/lib/node_modules\") || require(\"fs\").readdirSync(\"/opt\").some(d => d.startsWith(\"yarn\")) ? 1 : 0)"; fi'
+      # A server that starts and answers shows that nothing it needs went with them.
+      - name: The gateway and app images start and answer
+        if: ${{ !startsWith(matrix.image, 'services/') }}
+        run: |
+          mkdir made-up && echo made-up-token > made-up/app.token
+          echo "[{\"id\":\"ci\",\"token_sha256\":\"$(printf made-up-token | sha256sum | cut -d' ' -f1)\",\"tools\":[\"status\"]}]" > made-up/clients.json
+          chmod -R a+rX made-up
+          docker run -d --name started --network none -v "$PWD/made-up:/run/secrets:ro" -e RESEARCH_CLIENTS_FILE=/run/secrets/clients.json "ci-${{ strategy.job-index }}"
+          for i in $(seq 1 30); do s=$(docker inspect -f '{{.State.Health.Status}}' started); [ "$s" = healthy ] && break; sleep 3; done
+          docker logs started 2>&1 | tail -5; echo "$s"; docker rm -f started >/dev/null; [ "$s" = healthy ]
       # The reader's browser and Playwright must work together at run time, which a build alone doesn't show:
       # start the image, render one public page and require its text.
       - name: Camoufox reader renders a page

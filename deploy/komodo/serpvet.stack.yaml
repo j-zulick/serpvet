@@ -20,7 +20,7 @@
 #        RESEARCH_BYPARR_ENABLED=false                    Byparr, an extra tier for pages behind a challenge (docs/ARCHITECTURE.md)
 #        RESEARCH_WORKER_SOCKET= / RESEARCH_BROKER_SOCKET=  the render / PDF / OCR extractor, with SERPVET_EXTRACTOR_DIR
 #   4. Deploy. Komodo shows the gateway and app as healthy when /healthz answers.
-# Upgrade: change the version in the three image lines, Deploy, wait for "healthy".
+# Upgrade: change the version in the four image lines, Deploy, wait for "healthy".
 # Roll back: put the previous version back and Deploy. State lives in the gateway-state volume and is kept.
 name: serpvet
 

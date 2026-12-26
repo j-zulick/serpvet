@@ -6,8 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.1.6] - 2026-12-26
+
+Google is asked less often after it refuses, and the scorer image gets newer install tools.
+
 ### Changed
 
+- **Google is left alone longer when it keeps refusing.** Each CAPTCHA or challenge in a row doubles the pause: 1 hour, then
+  2, 4, 8, 16 and at most 20. A results page ends the row. The pause and the row survive a redeploy. The first pause is
+  `RESEARCH_GOOGLE_DIRECT_COOLDOWN_MS`; one set above 20 hours stays as set. `research_status` shows `blocks_in_a_row` and
+  `cooldown_until`. While Google is paused, automatic searches use the other engines.
+- **`search` says why Google was not asked.** When Google is paused or out of budget, the engine's entry now has a
+  `reason` such as `engine_cooldown` and, when it is known, `retry_at`. The daily engine check shows both.
 - **The weekly drift check says which questions it could not measure.** A question Google didn't answer is `not_measured`,
   with the reason, and is never counted as changed. That now includes an empty answer and a capture missing from the
   history, where two older captures used to be compared. Each one fails the run, and the alert gives its reason.

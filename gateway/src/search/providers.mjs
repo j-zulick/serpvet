@@ -74,11 +74,14 @@ export function createProviders({ searchService = null, google = null, ddg = nul
       const r = await google.search({ query: req.query, num: req.num || 10, page: req.page || 1, language: req.language || 'en',
         safe: req.safe === 'off' ? 'off' : 'active', ...(req.time_range ? { time_range: req.time_range } : {}),
         ...(device ? { device } : {}), ...(req.session && req.session !== 'signed_out' ? { session: req.session } : {}), ...(req.fresh ? { fresh: true } : {}), ...(req.location ? { location: req.location } : {}), prefer: req.engines == null || req.engines === 'free' ? 'free' : 'auto' }, { signal });
+      // a refusal says why and when Google is asked again (paused, out of budget), so the caller need not read `attempts`
+      const why = !['ok', 'no_results'].includes(r?.status) && Array.isArray(r?.attempts) ? r.attempts.at(-1) : null;
+      const reason = r?.reason || why?.status;
       return { status: r?.status || 'unknown', provider: r?.provider || null, items: r?.status === 'ok' && Array.isArray(r.results) ? r.results : [],
         ...(r?.device_method ? { device_method: r.device_method } : {}), ...(r?.cached ? { cached: true, cache_age_s: r.cache_age_s ?? null } : {}),
         // the page's own blocks (AI Overview, ads, map pack, listings, panels...) and its shape, kept on the engine's entry
         ...(r?.left_out ? { blocks: r.left_out } : {}), ...(r?.page_shape ? { page_shape: r.page_shape } : {}), ...(r?.link_resolution ? { link_resolution: r.link_resolution } : {}), ...(r?.extraction ? { extraction: r.extraction } : {}),
-        ...(r?.reason ? { reason: r.reason } : {}), ...(r?.location_source ? { location: r.location ?? null, location_source: r.location_source, location_method: r.location_method ?? null } : {}) };
+        ...(reason ? { reason } : {}), ...(why?.retry_after_s ? { retry_at: new Date(Date.now() + why.retry_after_s * 1000).toISOString() } : {}), ...(r?.location_source ? { location: r.location ?? null, location_source: r.location_source, location_method: r.location_method ?? null } : {}) };
     },
   });
   if (ddg) list.push({

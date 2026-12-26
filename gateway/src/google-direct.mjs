@@ -89,20 +89,30 @@ export class GoogleDirectSearch {
     this.policy = policy; this.clearance = clearance; this.signedIn = signedIn; this.fetch = fetchImpl; this.now = now; this.last = 0; this.supportsPaging = false; this.waiting = false; this.extra = null; this.needsParams = false; this.links = null; this.day = null; this.used = 0; this.cooldownUntil = 0; this.lastClearanceTry = 0; this.busy = false;
     this.counters = { calls: 0, ok: 0, captcha: 0, rate_limited: 0, failed: 0, clearance_attempts: 0, links_resolved: 0, links_unresolved: 0 };
     // the cooldown, the day's count and the captcha count survive a restart, so a redeploy can't re-arm a blocked route
-    this.stateFile = stateFile; this.recent = [];
+    this.stateFile = stateFile; this.recent = []; this.blocksInARow = 0;
     if (stateFile) { try { const s = JSON.parse(readFileSync(stateFile, 'utf8'));
-      if (Number.isFinite(s.cooldownUntil)) this.cooldownUntil = s.cooldownUntil;
+      if (Number.isFinite(s.cooldownUntil)) this.cooldownUntil = Math.min(s.cooldownUntil, this.now() + 86400000);   // a damaged file can't pause it for longer than a day
       if (typeof s.day === 'string' && Number.isInteger(s.used) && s.used >= 0) { this.day = s.day; this.used = s.used; }
       if (Number.isInteger(s.captcha) && s.captcha >= 0) this.counters.captcha = s.captcha;
+      if (Number.isInteger(s.blocksInARow) && s.blocksInARow >= 0) this.blocksInARow = s.blocksInARow;
       if (Array.isArray(s.recent)) this.recent = s.recent.filter(Number.isFinite).slice(-500); } catch {} }
   }
   #persist() {
     if (!this.stateFile) return;
     try { mkdirSync(dirname(this.stateFile), { recursive: true }); const tmp = this.stateFile + '.tmp';
-      writeFileSync(tmp, JSON.stringify({ cooldownUntil: this.cooldownUntil, day: this.day, used: this.used, captcha: this.counters.captcha, recent: this.recent }));
+      writeFileSync(tmp, JSON.stringify({ cooldownUntil: this.cooldownUntil, day: this.day, used: this.used, captcha: this.counters.captcha, blocksInARow: this.blocksInARow, recent: this.recent }));
       renameSync(tmp, this.stateFile); } catch {}
   }
-  status() { return { enabled: true, ...(this.signedIn ? { signed_in: this.signedIn.status() } : { signed_in: { enabled: false } }), used_today: this.used, daily_limit: this.policy.dailyLimit, used_last_hour: this.recent.filter(t => t > this.now() - 3600000).length, hourly_limit: this.policy.hourlyLimit, cooling_down: this.cooldownUntil > this.now(), supports_paging: this.supportsPaging, counters: { ...this.counters } }; }
+  // Google refused with a captcha or a challenge. Each refusal in a row doubles the pause, up to 20 hours: asking a blocked
+  // route again every hour only adds refusals, and a daily check can still ask, unless another search was refused shortly
+  // before it. A results page ends the row. A longer configured pause is kept as it is.
+  #blocked() {
+    this.counters.captcha++; this.blocksInARow++;
+    const pause = Math.max(this.policy.cooldownMs, Math.min(72000000, this.policy.cooldownMs * 2 ** Math.min(this.blocksInARow - 1, 20)));
+    this.cooldownUntil = this.now() + pause; this.#persist();
+  }
+  #answered() { if (this.blocksInARow) { this.blocksInARow = 0; this.#persist(); } }
+  status() { return { enabled: true, ...(this.signedIn ? { signed_in: this.signedIn.status() } : { signed_in: { enabled: false } }), used_today: this.used, daily_limit: this.policy.dailyLimit, used_last_hour: this.recent.filter(t => t > this.now() - 3600000).length, hourly_limit: this.policy.hourlyLimit, cooling_down: this.cooldownUntil > this.now(), blocks_in_a_row: this.blocksInARow, ...(this.cooldownUntil > this.now() ? { cooldown_until: new Date(this.cooldownUntil).toISOString() } : {}), supports_paging: this.supportsPaging, counters: { ...this.counters } }; }
   // ms until a search could start (0 = now); Infinity while cooling down or out of daily budget.
   waitMs() {
     if (this.cooldownUntil > this.now()) return Infinity;
@@ -150,11 +160,11 @@ export class GoogleDirectSearch {
         const jar2 = this.clearance.cached('google.com');
         if (s.status === 'ok' && jar2) { const r2 = await this.#serp(q, num, language, jar2, signal); if (r2.status === 'ok') return await this.#ok(r2, q, 'byparr', signal); }
       }
-      if (r.status === 'captcha') { this.counters.captcha++; this.cooldownUntil = this.now() + this.policy.cooldownMs; this.#persist(); return fail('engine_blocked', { reason: 'captcha_or_consent' }); }
+      if (r.status === 'captcha') { this.#blocked(); return fail('engine_blocked', { reason: 'captcha_or_consent' }); }
       // a page with no results container: a challenge cools the route down like a captcha; anything else is reported with
       // its title and path (never its text) instead of passing for "no results"
       const pageInfo = p => (p && typeof p === 'object' ? { title: String(p.title || '').slice(0, 120), path: String(p.path || '').slice(0, 80) } : null);
-      if (r.status === 'challenge') { this.counters.captcha++; this.cooldownUntil = this.now() + this.policy.cooldownMs; this.#persist(); return fail('engine_blocked', { reason: 'challenge', page: pageInfo(r.page) }); }
+      if (r.status === 'challenge') { this.#blocked(); return fail('engine_blocked', { reason: 'challenge', page: pageInfo(r.page) }); }
       if (r.status === 'unrecognised_page') { this.counters.failed++; return fail('engine_unavailable', { reason: 'unrecognised_page', page: pageInfo(r.page) }); }
       // the browser service's own status, with its error type when it failed (e.g. failed:TimeoutError), never its text
       if (r.status !== 'ok') { this.counters.failed++; return fail('engine_unavailable', { reason: typeof r.error === 'string' && /^[A-Za-z_]{1,40}$/.test(r.error) ? `${r.status}:${r.error}` : String(r.status || 'unknown').slice(0, 40) }); }
@@ -193,7 +203,8 @@ export class GoogleDirectSearch {
         r = await res.json().catch(() => ({}));
         if (res.status === 429 || r.status === 'busy') r = { status: 'busy' };
       } catch { r = { status: signal?.aborted ? 'cancelled' : 'transport_error' }; }
-      if (r.status === 'captcha' || r.status === 'challenge') { this.counters.captcha++; this.cooldownUntil = this.now() + this.policy.cooldownMs; this.#persist(); return fail('engine_blocked', { reason: r.status === 'captcha' ? 'captcha_or_consent' : 'challenge' }); }
+      if (r.status === 'unrecognised_page' && r.page?.challenge_text === true) r.status = 'challenge';
+      if (r.status === 'captcha' || r.status === 'challenge') { this.#blocked(); return fail('engine_blocked', { reason: r.status === 'captcha' ? 'captcha_or_consent' : 'challenge' }); }
       if (signedIn && r.status === 'not_signed_in') { this.signedIn.result('not_signed_in'); this.counters.failed++; return fail('session_expired'); }
       if (r.status !== 'ok') { this.counters.failed++; return fail('engine_unavailable', { reason: String(r.status || 'unknown').slice(0, 40), ...(r.page ? { page: { title: String(r.page.title || '').slice(0, 120), path: String(r.page.path || '').slice(0, 80) } } : {}) }); }
       if (r.mode !== 'ai_mode') { this.counters.failed++; return fail('unsupported', { reason: 'browser service predates AI Mode' }); }
@@ -202,7 +213,7 @@ export class GoogleDirectSearch {
       if (signedIn) this.signedIn.result('signed_in');
       const p = parseAiMode(r.html);
       if (p.status === 'not_ai_mode_page') { this.counters.failed++; return fail('engine_unavailable', { reason: 'unrecognised_page' }); }
-      this.counters.ok++;
+      this.counters.ok++; this.#answered();
       const shown = r.page?.location_shown && typeof r.page.location_shown.place === 'string' ? { place: r.page.location_shown.place.slice(0, 80), basis: String(r.page.location_shown.basis || '').slice(0, 60) } : null;
       return { status: p.status, engine: 'google_ai_mode', provenance: 'camoufox_browser', query: q, answer: p.answer, sources: p.sources, device: dev || 'desktop', session, location: location || null,
         ...(location ? { location_method: 'uule' } : {}), location_shown: shown, page: { sha256: createHash('sha256').update(r.html).digest('hex'), bytes: r.html.length }, fetched_at: new Date(this.now()).toISOString() };
@@ -230,7 +241,7 @@ export class GoogleDirectSearch {
       if (empty && !noMatch) {
         this.counters.ok--; this.counters.failed++;
         const page = { title: String(pg.title || '').slice(0, 120), path: String(pg.path || '').slice(0, 80), layout: shape.layout || null, bytes: shape.bytes ?? null };
-        if (pg.challenge_text === true) { this.counters.captcha++; this.cooldownUntil = this.now() + this.policy.cooldownMs; this.#persist(); return { status: 'engine_blocked', engine: 'google_direct', results: [], reason: 'challenge', page }; }
+        if (pg.challenge_text === true) { this.#blocked(); return { status: 'engine_blocked', engine: 'google_direct', results: [], reason: 'challenge', page }; }
         return { status: 'engine_unavailable', engine: 'google_direct', results: [], reason: 'unrecognised_page', page };
       }
       // the page's blocks are kept even when the parser finds no organic result: they say why it rejected every candidate
@@ -255,6 +266,7 @@ export class GoogleDirectSearch {
     this.counters.links_resolved += stats.resolved + stats.decoded; this.counters.links_unresolved += stats.unresolved;
     // a link still unresolved keeps its place under the address the page showed for it, marked as not exact, instead of
     // being dropped (a capture with every link unresolved would otherwise come back empty). Never a Google address.
+    if (!(r.page?.challenge_text === true && !resolved.length)) this.#answered();
     let displayed = 0;
     const kept = resolved.map(x => (isGoogleRedirect(x.url) && x.display_url ? (displayed++, { ...x, url: x.display_url, link_kind: 'displayed', url_exact: false }) : x));
     const results = cleanResults(kept, 10);

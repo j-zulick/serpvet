@@ -1,0 +1,59 @@
+# One read-only look at what the base images bring into the published images: Debian packages and Node's npm.
+name: image-packages
+on:
+  push:
+    branches: [check/image-packages-1.1.6]
+permissions:
+  contents: read
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    steps:
+      - name: List packages, waiting Debian updates and published advisories
+        env:
+          V: 1.1.6
+        run: |
+          mkdir out
+          for i in gateway app camoufox-reader nli-scorer; do
+            docker pull -q "ghcr.io/j-zulick/serpvet-$i:$V"
+            r() { docker run --rm --user 0 --entrypoint sh "ghcr.io/j-zulick/serpvet-$i:$V" -c "$1"; }
+            r 'dpkg-query -W -f "\${source:Package} \${source:Version} \${binary:Package}\n"' > "out/$i.deb"
+            r 'cat /etc/debian_version; . /etc/os-release; echo "$VERSION_ID"' | tee "out/$i.os"
+            r 'apt-get update -qq && apt-get -s dist-upgrade' > "out/$i.apt"
+            echo "== $i: Debian updates waiting"; grep '^Inst' "out/$i.apt" || echo none; grep upgraded "out/$i.apt"
+            r 'find / -xdev -path "*/node_modules/*" -name package.json -not -path "/app/*" -not -path "/proc/*" 2>/dev/null | while read f; do echo "$f"; done; find / -xdev -name package.json -path "*yarn*" -maxdepth 4 2>/dev/null' > "out/$i.paths"
+            docker run --rm -i --user 0 --entrypoint sh "ghcr.io/j-zulick/serpvet-$i:$V" -c 'if command -v node >/dev/null; then node -e "
+              const fs=require(\"fs\");for(const f of fs.readFileSync(0,\"utf8\").split(\"\\n\").filter(Boolean)){try{const p=JSON.parse(fs.readFileSync(f));if(p.name&&p.version)console.log(p.name,p.version,f)}catch{}}console.log(\"node\",process.version,\"-\")"; fi' < "out/$i.paths" > "out/$i.npm"
+            wc -l "out/$i.deb" "out/$i.npm"
+          done
+          python3 - <<'PY'
+          import glob, json, os, urllib.request as u
+          def ask(url, body=None):
+              return json.load(u.urlopen(u.Request(url, json.dumps(body).encode() if body else None, {"content-type": "application/json"}), timeout=60))
+          cache = {}
+          def look(eco, pk):
+              pk = sorted(pk)
+              for i in range(0, len(pk), 400):
+                  c = pk[i:i + 400]
+                  rs = ask("https://api.osv.dev/v1/querybatch", {"queries": [{"package": {"ecosystem": eco, "name": n}, "version": v} for n, v in c]})["results"]
+                  for (n, v), r in zip(c, rs):
+                      for x in r.get("vulns", []):
+                          if x["id"] not in cache:
+                              cache[x["id"]] = ask("https://api.osv.dev/v1/vulns/" + x["id"])
+                          d = cache[x["id"]]
+                          fixed = [e["fixed"] for a in d.get("affected", []) if a.get("package", {}).get("name") == n and a["package"]["ecosystem"].startswith(eco) for g in a.get("ranges", []) for e in g.get("events", []) if "fixed" in e]
+                          a0 = next((a for a in d.get("affected", []) if a.get("package", {}).get("name") == n), {})
+                          yield n, v, x["id"], (d.get("database_specific") or {}).get("severity") or (a0.get("ecosystem_specific") or {}).get("urgency"), fixed[:3], (d.get("summary") or d.get("details") or "")[:110].replace("\n", " ")
+          for i in ("gateway", "app", "camoufox-reader", "nli-scorer"):
+              major = open(f"out/{i}.os").read().split()[-1]
+              deb = {tuple(l.split()[:2]) for l in open(f"out/{i}.deb")}
+              npm = {tuple(l.split()[:2]) for l in open(f"out/{i}.npm") if not l.startswith("node ")}
+              print(f"== {i}: Debian {major}, {len(deb)} source packages; {len(npm)} npm packages outside the app;", [l.strip() for l in open(f"out/{i}.npm") if l.startswith("node ")])
+              rows = list(look(f"Debian:{major}", deb))
+              fixed = [r for r in rows if r[4]]
+              print(f"  Debian advisories: {len(rows)}, with a fixed Debian version: {len(fixed)}")
+              for r in fixed: print("  FIXED", *r)
+              from collections import Counter
+              print("  without a fix, by package:", dict(Counter(r[0] for r in rows if not r[4]).most_common()))
+              for r in look("npm", npm): print("  NPM", *r)
+          PY

@@ -6,6 +6,8 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile --prod
 
 FROM node:24-slim
+# npm, corepack and yarn come with the base image; nothing here uses them at run time.
+RUN rm -r /usr/local/lib/node_modules /opt/yarn-* /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg
 ENV NODE_ENV=production RESEARCH_STATE_DIR=/state RESEARCH_BIND=0.0.0.0 PORT=8788
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules

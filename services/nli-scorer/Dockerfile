@@ -4,8 +4,10 @@
 FROM python:3.12-slim
 ARG NLI_MODEL=MoritzLaurer/DeBERTa-v3-base-mnli-fever-anli
 ENV NLI_MODEL=${NLI_MODEL} HF_HOME=/opt/hf PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+# pip is removed once it has done its work: the base image's version has published flaws, and nothing uses it at run time.
 RUN pip install --no-cache-dir torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu \
- && pip install --no-cache-dir transformers==5.25.0 sentencepiece==0.2.3 protobuf==7.36.2 setuptools==84.2.1
+ && pip install --no-cache-dir transformers==5.25.0 sentencepiece==0.2.3 protobuf==7.36.2 setuptools==84.2.1 \
+ && pip uninstall -y --root-user-action=ignore pip
 COPY nli_scorer.py test_nli_scorer.py /srv/
 RUN python -c "from transformers import AutoTokenizer, AutoModelForSequenceClassification as M; import os; n=os.environ['NLI_MODEL']; AutoTokenizer.from_pretrained(n); M.from_pretrained(n)" \
  && python -m unittest /srv/test_nli_scorer.py && useradd -r -u 10001 nli && chmod -R a+rX /opt/hf /srv

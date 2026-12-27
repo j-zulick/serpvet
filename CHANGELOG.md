@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **A search Google has just refused says when Google is asked again.** Its `google` entry now has `retry_at`, and
+  `google_search` and AI Mode answers have `retry_after_s`. Before, only the next search, the one that wasn't sent because
+  of the pause, said so. The daily engine check and the weekly drift check show the time too.
+
 ## [1.1.7] - 2026-12-26
 
 The images carry fewer programs. What SerpVet does is unchanged.

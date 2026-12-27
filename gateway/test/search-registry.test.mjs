@@ -174,6 +174,9 @@ test('a paused Google says why and when it is asked again, from its last attempt
   const before = Date.now(), g = (await reg.search({ query: 'acme roadster', engines: ['google'] })).engines.google;
   assert.equal(g.state, 'failed'); assert.equal(g.reason, 'engine_cooldown');
   const wait = Date.parse(g.retry_at) - before; assert.ok(wait >= 7200000 && wait < 7260000, g.retry_at);
+  // a search Google has just refused says it too, not only the next one that isn't asked
+  const refused = await new SearchRegistry({ providers: createProviders({ google: { search: async () => ({ ...answer, reason: 'captcha_or_consent', retry_after_s: 3600, attempts: [{ provider: 'browser', status: 'engine_blocked', reason: 'captcha_or_consent', retry_after_s: 3600 }] }) } }) }).search({ query: 'acme roadster', engines: ['google'] });
+  assert.equal(refused.engines.google.reason, 'captcha_or_consent'); assert.ok(Date.parse(refused.engines.google.retry_at) >= before + 3600000);
   // the time belongs to the attempt that gave the reason; a good answer has neither
   const run = async a => (await new SearchRegistry({ providers: createProviders({ google: { search: async () => a } }) }).search({ query: 'acme roadster', engines: ['google'] })).engines.google;
   const other = await run({ ...answer, attempts: [...answer.attempts, { provider: 'serper', status: 'transport_error' }] });

@@ -2,7 +2,9 @@
 // Release gate: run before tagging any version. Exits 1 on the first list of problems.
 //   node scripts/release-check.mjs               static checks (docs, versions, links, engines, private details)
 //   node scripts/release-check.mjs --run-tests   also runs the gateway suite: 0 failed, 0 skipped, count = README
-import { readFileSync, existsSync } from 'node:fs';
+//   node scripts/release-check.mjs --run-tests --write-count   the same, and first corrects that count in the README when the
+//                                                suite passed with 0 failed and 0 skipped (not in CI)
+import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
@@ -13,6 +15,11 @@ const read = p => readFileSync(join(root, p), 'utf8');
 const problems = [], ok = [];
 const check = (cond, pass, fail) => (cond ? ok.push(pass) : problems.push(fail));
 const tracked = execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean);
+
+const writeCount = process.argv.includes('--write-count');
+if (writeCount && (process.env.GITHUB_ACTIONS === 'true' || !process.argv.includes('--run-tests'))) {
+  console.error('--write-count works only together with --run-tests, and not in GitHub Actions.'); process.exit(2);
+}
 
 // 1. Node 24
 const major = Number(process.versions.node.split('.')[0]);
@@ -32,7 +39,7 @@ const { checkEvidence, splitEvidence } = await import('./release-evidence.mjs');
 const evFile = `docs/release-evidence/${top}.md`;
 const ev = splitEvidence(checkEvidence(top, existsSync(join(root, evFile)) ? read(evFile) : undefined));
 const warnings = ev.warn;
-check(ev.fail.length === 0, `release evidence for ${top} (or not required)${ev.warn.length ? ', Result pending on a draft branch' : ''}`, ev.fail.join('; '));
+check(ev.fail.length === 0, `release evidence for ${top} (or not required)${ev.warn.length ? ', Result pending on a draft pull request' : ''}`, ev.fail.join('; '));
 
 // 3. Required docs
 for (const f of ['README.md', 'CHANGELOG.md', 'LICENSE', 'NOTICE', 'SECURITY.md', 'docs/ARCHITECTURE.md', 'docs/CONTRIBUTIONS.md'])
@@ -122,6 +129,10 @@ if (process.argv.includes('--run-tests')) {
   for (const m of out.matchAll(/^\s*✖ (.+?) \([\d.]+m?s\)/gm)) named.add(`  failed: ${m[1]}`);
   for (const m of out.matchAll(/^\s*﹣ (.+?) \([\d.]+m?s\)(?: # (.*))?$/gm)) named.add(`  skipped: ${m[1]}${m[2] ? ' (' + m[2] + ')' : ''}`);
   problems.push(...named);
+  if (writeCount && stated && stated[1] === stated[2] && fail === 0 && skipped === 0 && tests > 0 && Number(stated[1]) !== tests) {
+    writeFileSync(join(root, 'README.md'), readme.replace(row, () => row.slice(0, stated.index) + `| ${tests} / ${tests} |`));
+    ok.push(`README test count corrected from ${stated[1]} to ${tests}`); stated[1] = String(tests);
+  }
   check(stated && Number(stated[1]) === tests, 'README test count matches the suite', `README says ${stated?.[1]} gateway tests, the suite has ${tests}`);
 }
 

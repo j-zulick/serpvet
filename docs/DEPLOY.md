@@ -48,7 +48,7 @@ Back it up with `scripts/deploy.sh`, which saves a copy before every upgrade.
 ## Publishing a release
 
 1. Bump every version field and add the CHANGELOG entry (`## [X.Y.Z] - YYYY-MM-DD`, Keep a Changelog).
-2. Check: `node scripts/release-check.mjs --run-tests` and
+2. Check: `scripts/check-local.sh` (the release check among others) and
    `node scripts/check-release-numbering.mjs --next X.Y.Z --tags` must both pass, and CI on `main` must be green.
 3. Merge the release PR. Once CI passes on `main`, the `tag-on-merge` workflow tags that commit `vX.Y.Z` (the newest
    CHANGELOG version, if it has no tag yet) and starts the `release` workflow. You can also push the tag yourself.

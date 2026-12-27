@@ -1,7 +1,11 @@
 name: ci
+# A branch is checked through its pull request, once per commit. A pull request with a merge conflict gets no run at all.
 on:
   push:
+    branches: [main]
+    tags: ["**"]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
 permissions:
   contents: read
 
@@ -91,6 +95,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - name: The push guard refuses files that were not checked
+        run: bash scripts/test-pre-push.sh
       - name: Every CHANGELOG version has notes and a title; scripts parse
         run: |
           bash -n scripts/release-notes.sh

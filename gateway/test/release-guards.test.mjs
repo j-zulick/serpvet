@@ -17,22 +17,27 @@ test('release evidence: required after 0.21.0 for releases, never for pre-releas
   assert.deepEqual(checkEvidence('0.22.0-rc.1', undefined), []);
 });
 
-test('release evidence: a draft release branch push warns about a missing Result; a PR, main and local runs still fail', { skip: !existsSync(evidenceModule) && 'scripts/ is not in the gateway image' }, async () => {
-  const { checkEvidence, splitEvidence, draftPush } = await import(evidenceModule.href);
-  const draft = 'Milestone: public site\nBaseline: none\nMeasured: PENDING\nResult:\n';
-  const problems = checkEvidence('0.24.0', draft);
-  const ci = (event, ref) => ({ GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: event, GITHUB_REF: ref });
-  const branchPush = splitEvidence(problems, ci('push', 'refs/heads/release-0.24.0'));
-  assert.deepEqual(branchPush.fail, []); assert.equal(branchPush.warn.length, 1); assert.match(branchPush.warn[0], /"Result:" line is missing/);
-  assert.deepEqual(splitEvidence(problems, ci('pull_request', 'refs/pull/80/merge')), { fail: problems, warn: [] }, 'the PR still fails');
-  assert.deepEqual(splitEvidence(problems, ci('push', 'refs/heads/main')), { fail: problems, warn: [] }, 'main still fails');
-  assert.deepEqual(splitEvidence(problems, {}), { fail: problems, warn: [] }, 'a local run still fails');
-  assert.equal(draftPush(ci('push', 'refs/tags/v0.24.0')), false, 'a tag push is not a draft branch');
-  // only the Result line is softened: a missing file or another empty line still fails on a branch push
+test('release evidence: a draft pull request warns about a missing Result; a ready one, every push and local runs fail', { skip: !existsSync(evidenceModule) && 'scripts/ is not in the gateway image' }, async () => {
+  const { checkEvidence, splitEvidence } = await import(evidenceModule.href);
+  const { mkdtempSync, writeFileSync } = await import('node:fs'); const { tmpdir } = await import('node:os'); const { join } = await import('node:path');
+  const dir = mkdtempSync(join(tmpdir(), 'event-'));
+  const event = (name, content) => { const file = join(dir, name); writeFileSync(file, content); return file; };
+  const draft = event('draft', '{"pull_request":{"draft":true}}'), ready = event('ready', '{"pull_request":{"draft":false}}');
+  const problems = checkEvidence('0.24.0', 'Milestone: public site\nBaseline: none\nMeasured: PENDING\nResult:\n');
+  const ci = (name, path, ref = 'refs/pull/80/merge') => ({ GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: name, GITHUB_EVENT_PATH: path, GITHUB_REF: ref });
+  const allowed = splitEvidence(problems, ci('pull_request', draft));
+  assert.deepEqual(allowed.fail, []); assert.equal(allowed.warn.length, 1); assert.match(allowed.warn[0], /"Result:" line is missing/);
+  const strict = { fail: problems, warn: [] };
+  assert.deepEqual(splitEvidence(problems, ci('pull_request', ready)), strict, 'a ready pull request fails');
+  for (const ref of ['refs/heads/main', 'refs/heads/release-0.24.0', 'refs/tags/v0.24.0']) assert.deepEqual(splitEvidence(problems, ci('push', draft, ref)), strict, `a push to ${ref} fails`);
+  assert.deepEqual(splitEvidence(problems, {}), strict, 'a local run fails');
+  assert.deepEqual(splitEvidence(problems, { ...ci('pull_request', draft), GITHUB_ACTIONS: undefined }), strict, 'only GitHub decides');
+  for (const path of [undefined, join(dir, 'missing'), event('broken', '{'), event('text', '{"pull_request":{"draft":"true"}}'), event('none', '{}')]) assert.deepEqual(splitEvidence(problems, ci('pull_request', path)), strict, 'an event that cannot be read fails');
+  // only the Result line is softened: a missing file or another empty line still fails on a draft
   const noFile = checkEvidence('0.24.0', undefined);
-  assert.deepEqual(splitEvidence(noFile, ci('push', 'refs/heads/release-0.24.0')).fail, noFile);
+  assert.deepEqual(splitEvidence(noFile, ci('pull_request', draft)).fail, noFile);
   const noMeasured = checkEvidence('0.24.0', 'Milestone: x\nBaseline: y\nMeasured:\nResult:\n');
-  assert.equal(splitEvidence(noMeasured, ci('push', 'refs/heads/release-0.24.0')).fail.length, 1);
+  assert.equal(splitEvidence(noMeasured, ci('pull_request', draft)).fail.length, 1);
 });
 
 test('Google calls from the server: at most RESEARCH_GOOGLE_DIRECT_HOURLY_LIMIT in any hour, kept across a restart', async () => {

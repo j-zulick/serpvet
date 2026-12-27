@@ -42,6 +42,16 @@ secrets() {
 with_yaml() {   # Python with PyYAML, from this machine or through uv
   if python3 -c 'import yaml' 2> /dev/null; then python3 "$@"; else uv run -q --no-project --with pyyaml==6.0.4 python "$@"; fi
 }
+pnpm_10() {   # from this machine, or fetched through npm for this run only
+  if command -v pnpm > /dev/null; then pnpm "$@"; else npm exec --yes --package=pnpm@10.28.0 -- pnpm "$@"; fi
+}
+no_second_loopback() {   # macOS has only 127.0.0.1 unless someone added more. Anywhere else, or for another reason, the test itself must say.
+  [ "$(uname)" = Darwin ] || return 1
+  python3 -c 'import errno, socket, sys
+try: socket.create_server(("127.0.0.2", 0)).close()
+except OSError as e: sys.exit(3 if e.errno == errno.EADDRNOTAVAIL else 0)' 2> /dev/null
+  [ $? = 3 ]
+}
 release_gate() {   # also corrects the README's test count. An empty "Result:" line alone is allowed on a draft pull request.
   node scripts/release-check.mjs --run-tests --write-count > "$tmp/gate" 2>&1 && return 0
   cat "$tmp/gate"
@@ -57,7 +67,7 @@ release_notes() {
 }
 
 run "push guard" bash scripts/test-pre-push.sh
-run "install gateway" pnpm --dir gateway install --frozen-lockfile
+run "install gateway" pnpm_10 --dir gateway install --frozen-lockfile
 run "release gate and gateway tests" release_gate
 if [ -n "$(git status --porcelain README.md)" ]; then
   echo "FAILED   the README's gateway test count was out of date and is now corrected. Commit README.md and run this again."; exit 1
@@ -66,7 +76,9 @@ run "release notes" release_notes
 run "install app" npm --prefix app ci
 run "app tests" bash -c 'cd app && node --test test/*.test.mjs'
 run "monitor tests" node --test ops/monitor/test/monitors.test.mjs
-run "browser reader address policy" bash -c 'python3 services/camoufox-reader/test_policy.py services/camoufox-reader/server.py && python3 services/camoufox-reader/test_egress.py'
+run "browser reader address policy" python3 services/camoufox-reader/test_policy.py services/camoufox-reader/server.py
+if no_second_loopback; then not_run "browser reader egress proxy (this Mac has no address 127.0.0.2)"
+else run "browser reader egress proxy" python3 services/camoufox-reader/test_egress.py; fi
 run "scorer verdict logic" bash -c 'cd services/nli-scorer && python3 -m unittest test_nli_scorer'
 bench() { cd bench && with_yaml -m unittest discover -s tests; }
 run "bench and ops jobs" bash -c "$(declare -f with_yaml bench); bench"

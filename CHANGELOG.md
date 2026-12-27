@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.1.7] - 2026-12-26
+
+The images carry fewer programs. What SerpVet does is unchanged.
+
 ### Security
 
 - **The images no longer carry npm, corepack, yarn or pip.** The first three are gone from the gateway and app images, and

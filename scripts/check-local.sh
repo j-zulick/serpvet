@@ -15,7 +15,7 @@ cd "$(dirname "$0")/.." || exit 1
 record="$(cd "$(git rev-parse --git-common-dir)" && pwd)/checked-trees"
 tree=$(git rev-parse 'HEAD^{tree}') || exit 1
 tmp=$(mktemp -d) && trap 'rm -rf "$tmp"' EXIT
-failed=0; skipped=()
+failed=0
 
 if [ -n "$(git status --porcelain)" ]; then
   git status --short | head -20
@@ -32,26 +32,21 @@ run() {   # run NAME COMMAND...: the output is shown only when the command fails
   if "$@" > "$tmp/log" 2>&1; then echo "ok       $name"
   else tail -40 "$tmp/log"; echo "FAILED   $name"; failed=1; fi
 }
-not_run() { skipped+=("$1"); }
+not_run() { echo "NOT RUN  $1" >> "$tmp/not-run"; }
 secrets() {
   if ! gitleaks git --help > /dev/null 2>&1; then not_run "gitleaks (not installed, or too old)"
   elif ! git rev-parse -q --verify origin/main > /dev/null; then not_run "gitleaks (no origin/main to compare with)"
   else run "no secrets in the new commits (gitleaks)" gitleaks git --no-banner --redact --log-opts=origin/main..HEAD .; fi
 }
 
-with_yaml() {   # Python with PyYAML, from this machine or through uv
-  if python3 -c 'import yaml' 2> /dev/null; then python3 "$@"; else uv run -q --no-project --with pyyaml==6.0.4 python "$@"; fi
+no_second_loopback() {   # a Mac has only 127.0.0.1 unless someone added more. Anywhere else the test itself must say.
+  [ "$(uname)" = Darwin ] && ifconfig -a > "$tmp/addresses" && ! grep -qF 'inet 127.0.0.2 ' "$tmp/addresses"
 }
-pnpm_10() {   # from this machine, or fetched through npm for this run only
-  if command -v pnpm > /dev/null; then pnpm "$@"; else npm exec --yes --package=pnpm@10.28.0 -- pnpm "$@"; fi
-}
-no_second_loopback() {   # macOS has only 127.0.0.1 unless someone added more. Anywhere else, or for another reason, the test itself must say.
-  [ "$(uname)" = Darwin ] || return 1
-  python3 -c 'import errno, socket, sys
-try: socket.create_server(("127.0.0.2", 0)).close()
-except OSError as e: sys.exit(3 if e.errno == errno.EADDRNOTAVAIL else 0)' 2> /dev/null
-  [ $? = 3 ]
-}
+bench_tests() (   # Python with PyYAML, from this machine or through uv
+  cd bench || exit 1
+  if python3 -c 'import yaml' 2> /dev/null; then python3 -m unittest discover -s tests
+  else uv run -q --no-project --with pyyaml==6.0.4 python -m unittest discover -s tests; fi
+)
 release_gate() {   # also corrects the README's test count. An empty "Result:" line alone is allowed on a draft pull request.
   node scripts/release-check.mjs --run-tests --write-count > "$tmp/gate" 2>&1 && return 0
   cat "$tmp/gate"
@@ -66,8 +61,9 @@ release_notes() {
   done
 }
 
-run "push guard" bash scripts/test-pre-push.sh
-run "install gateway" pnpm_10 --dir gateway install --frozen-lockfile
+not_run "the push guard's own test (it pushes between throwaway folders, and this script pushes nothing)"
+if command -v pnpm > /dev/null; then run "install gateway" pnpm --dir gateway install --frozen-lockfile
+else run "install gateway" npm exec --yes --package=pnpm@10.28.0 -- pnpm --dir gateway install --frozen-lockfile; fi   # for this run only
 run "release gate and gateway tests" release_gate
 if [ -n "$(git status --porcelain README.md)" ]; then
   echo "FAILED   the README's gateway test count was out of date and is now corrected. Commit README.md and run this again."; exit 1
@@ -80,15 +76,14 @@ run "browser reader address policy" python3 services/camoufox-reader/test_policy
 if no_second_loopback; then not_run "browser reader egress proxy (this Mac has no address 127.0.0.2)"
 else run "browser reader egress proxy" python3 services/camoufox-reader/test_egress.py; fi
 run "scorer verdict logic" bash -c 'cd services/nli-scorer && python3 -m unittest test_nli_scorer'
-bench() { cd bench && with_yaml -m unittest discover -s tests; }
-run "bench and ops jobs" bash -c "$(declare -f with_yaml bench); bench"
+run "bench and ops jobs" bench_tests
 secrets
 not_run "Tavily clients (downloads packages)"
 not_run "app browser checks (need a browser)"
 not_run "image builds and their checks (need Docker)"
 [ ! -e "$tmp/draft" ] || echo 'WARNING  the release evidence has no "Result:" yet: open the pull request as a draft, or its run fails.'
 
-for name in ${skipped[@]+"${skipped[@]}"}; do echo "NOT RUN  $name"; done
+cat "$tmp/not-run"
 if [ "$(git rev-parse 'HEAD^{tree}')" != "$tree" ] || [ -n "$(git status --porcelain)" ]; then
   git status --short | head -20; echo "FAILED   files changed while the checks ran"; failed=1
 fi

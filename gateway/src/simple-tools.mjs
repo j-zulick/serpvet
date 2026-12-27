@@ -9,7 +9,7 @@
 //   track    - search-visibility tracking over time (GEO), and page-change checks for cited sources.
 //   status   - what is working right now, in one short summary.
 // The detailed tools from earlier releases stay callable under their old names (aliases) for clients granted them.
-import { urlKey } from './google-results.mjs';
+import { urlKey, googleRefusal } from './google-results.mjs';
 import { gridUrl } from './device-grid.mjs';
 import { geoSetShape } from './geo-tracker.mjs';
 import { lensShape, rulesShape } from './search/refine.mjs';
@@ -176,7 +176,7 @@ export function createSimpleTools({ call, registry = null, store = () => null, a
     if (a.sources === 'google') {
       const r = await call(id, 'google_search', { query, num: a.num, page: a.page, language: a.language, safe: a.safe === 'off' ? 'off' : 'active', ...(a.time_range ? { time_range: a.time_range } : {}) }, signal);
       const results = (r.results || []).filter(x => ok(x.url)).map((x, i) => ({ rank: (a.page - 1) * a.num + i + 1, title: x.title, url: x.url, snippet: x.snippet ?? x.content ?? null, google_rank: x.rank, other_ranks: {}, found_by: ['google'], ...(x.google_url ? { google_url: x.google_url } : {}) }));
-      return { status: r.error ? r.status : results.length ? 'ok' : 'no_results', query: a.query, sources: 'google', page: a.page, google: { status: r.status, provider: r.provider || null, cached: Boolean(r.cached) }, left_out: r.left_out || {}, results, ...(r.hint ? { hint: r.hint } : {}) };
+      return { status: r.error ? r.status : results.length ? 'ok' : 'no_results', query: a.query, sources: 'google', page: a.page, google: { status: r.status, provider: r.provider || null, cached: Boolean(r.cached), ...googleRefusal(r) }, left_out: r.left_out || {}, results, ...(r.hint ? { hint: r.hint } : {}) };
     }
     if (a.sources === 'open') {
       const r = await call(id, 'research_search', { query, pageno: a.page, language: a.language, safesearch: SAFE[a.safe], num_results: Math.min(20, a.num * 2), ...(a.time_range ? { time_range: a.time_range === 'week' ? 'month' : a.time_range } : {}) }, signal);
@@ -194,7 +194,7 @@ export function createSimpleTools({ call, registry = null, store = () => null, a
     const results = (r.results || []).filter(x => ok(x.url)).slice(0, a.num).map((x, i) => ({ rank: (a.page - 1) * a.num + i + 1, title: x.title, url: x.url, snippet: x.snippet ?? null, google_rank: x.google_rank ?? null, other_ranks: x.ranks || {},
       found_by: [...(x.google_rank != null ? ['google'] : []), ...Object.keys(x.ranks || {})], agreement: x.agreement, ...(x.google_url ? { google_url: x.google_url } : {}) }));
     return { status: results.length ? (r.status === 'partial' ? 'partial' : 'ok') : (r.status === 'failed' ? 'failed' : 'no_results'), query: a.query, sources: 'both', page: a.page,
-      google: { status: r.google?.status ?? 'unknown', provider: r.google?.provider ?? null, cached: Boolean(r.google?.cached), ...(r.google?.hint ? { hint: r.google.hint } : {}) },
+      google: { status: r.google?.status ?? 'unknown', provider: r.google?.provider ?? null, cached: Boolean(r.google?.cached), ...googleRefusal(r.google), ...(r.google?.hint ? { hint: r.google.hint } : {}) },
       engines: r.others?.engines || [], summary: r.summary, left_out: r.google?.left_out || {}, results };
   }
 

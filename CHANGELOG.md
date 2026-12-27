@@ -8,9 +8,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
-- **A search Google has just refused says when Google is asked again.** Its `google` entry now has `retry_at`, and
-  `google_search` and AI Mode answers have `retry_after_s`. Before, only the next search, the one that wasn't sent because
-  of the pause, said so. The daily engine check and the weekly drift check show the time too.
+- **A search Google has just refused says why, and when Google is asked again.** The `google` entry of every `search` answer
+  now has `reason` and, when it is known, `retry_at`. Until now a search that didn't name its engines, which is the default,
+  had neither. One that named Google gave the time only for the searches skipped during a pause, not for the refusal that
+  started it. `google_search`, `duckduckgo_search` and AI Mode answers to a refused search now have `retry_after_s`.
 
 ## [1.1.7] - 2026-12-26
 

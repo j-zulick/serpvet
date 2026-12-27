@@ -296,3 +296,11 @@ export class GoogleLinkCache {
   }
   get size() { return this.map.size; }
 }
+
+// Why a Google search gave nothing and when Google is asked again (paused, out of budget), for the `google` entry of a
+// search answer. Both come from the last attempt, so a time never sits next to another provider's reason.
+export function googleRefusal(r) {
+  const why = !['ok', 'no_results'].includes(r?.status) && Array.isArray(r?.attempts) ? r.attempts.at(-1) : null;
+  const reason = r?.reason || why?.reason || why?.status;
+  return { ...(reason ? { reason } : {}), ...(why?.retry_after_s ? { retry_at: new Date(Date.now() + why.retry_after_s * 1000).toISOString() } : {}) };
+}

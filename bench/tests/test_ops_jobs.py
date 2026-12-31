@@ -47,6 +47,7 @@ class Fake(BaseHTTPRequestHandler):
         if Fake.asked is not None and body.get("tool") == "search":
             out = Fake.asked[a["query"]]
             out = (out.pop(0) if len(out) > 1 else out[0]) if isinstance(out, list) else out
+            out = out() if callable(out) else out
             if out == "drop":
                 return
             data = json.dumps(out).encode()
@@ -397,13 +398,14 @@ class OpsJobsTest(unittest.TestCase):
             self.assertEqual((len(rows), len(out["waiting_for_their_week"])), (n, 8 - n))
 
     def test_open_drift_compares_with_the_week_before(self):
-        _, before_at = self.saved_run(7, {"same": "abcdefg", "one new": "abcdefg", "two new": "abcdefg", "shorter": "abcdefghij", "short enough": "abcdefg"})
-        asked = {"same": pages(*"gfedcba"), "one new": pages(*"abcdefX"), "two new": pages(*"abcdeXY"), "shorter": pages(*"bdfhj"), "short enough": pages(*"abcde")}
+        _, before_at = self.saved_run(7, {"same": "abcdefg", "one new": "abcdefg", "two new": "abcdefg", "shorter": "abcdefghij", "short enough": "abcdefg", "at the floor": "abcdefgh", "twice": "abcdefg"})
+        asked = {"same": pages(*"gfedcba"), "one new": pages(*"abcdefX"), "two new": pages(*"abcdeXY"), "shorter": pages(*"bdfhj"), "short enough": pages(*"abcde"), "at the floor": pages(*"abcdefXY"), "twice": pages(*"aabbccddeefg")}
         code, out, rows = self.open_drift(asked)
         self.assertEqual(code, 0)
-        self.assertEqual({q: r["top10_overlap"] for q, r in rows.items()}, {"same": 1.0, "one new": 0.75, "two new": 0.556, "shorter": 1.0, "short enough": 1.0})
-        self.assertEqual((out["compared"], out["changed"]), (5, 1))
-        self.assertEqual([h["summary"] for h in Fake.hooks], ["SerpVet drift: Yahoo results changed for 1 of 5 compared questions"])
+        self.assertEqual({q: r["top10_overlap"] for q, r in rows.items()}, {"same": 1.0, "one new": 0.75, "two new": 0.556, "shorter": 1.0, "short enough": 1.0, "at the floor": 0.6, "twice": 1.0})
+        self.assertEqual(rows["twice"]["pages"], ["%s.example/p" % n for n in "abcde"], "each page once, out of the first ten results")
+        self.assertEqual((out["compared"], out["changed"]), (7, 1))
+        self.assertEqual([h["summary"] for h in Fake.hooks], ["SerpVet drift: Yahoo results changed for 1 of 7 compared questions"])
         c = Fake.hooks[0]["changed"][0]
         self.assertEqual((c["query"], c["came"], c["went"], c["before_at"]), ("two new", ["X.example/p", "Y.example/p"], ["f.example/p", "g.example/p"], before_at))
         # a change whose alert was lost fails the run, and is still a change when the job runs again the same day
@@ -424,7 +426,7 @@ class OpsJobsTest(unittest.TestCase):
         now = pages(*"abcdefg")
         failed = json.dumps({"rows": [{"query": "q", "capture": "failed", "status": "not_measured", "settings": self.SETTINGS}]})
         row = {"query": "q", "capture": "ok", "settings": self.SETTINGS, "pages": ["t.example/p"] * 7}
-        skipped = [failed, "{not json", "[]", "{}", json.dumps({"rows": 3}), json.dumps({"rows": ["q"]}), json.dumps({"rows": [{**row, "pages": "tuvwxyz"}]}),
+        skipped = [failed, "{not json", "[]", "{}", json.dumps({"rows": 3}), "[" * 200000, json.dumps({"rows": ["q"]}), json.dumps({"rows": [{**row, "pages": "tuvwxyz"}]}),
                    json.dumps({"rows": [{**row, "pages": [1, 2, 3, 4, 5]}]}), json.dumps({"rows": [{"query": "q", "capture": "ok", "top10_overlap": 0.1}]})]
         skipped += [json.dumps({"rows": [{**row, "settings": {**self.SETTINGS, k: v}}]}) for k, v in (("engine", "bing"), ("num", 5), ("language", "de"), ("location", "x"), ("keys", 2))]
         old, before_at = self.saved_run(20, good)
@@ -454,25 +456,28 @@ class OpsJobsTest(unittest.TestCase):
                  "empty": {"status": "no_results", "results": [], "engines": {"yahoo": {"status": "ok", "state": "zero_results"}}},
                  "misread": yahoo(status="answered_another_query", state="failed", reason="off_topic_dropped:10"),
                  "some dropped": pages(*"abcdef", engines={"yahoo": {"status": "ok", "state": "results", "reason": "off_topic_dropped:4"}}),
-                 "four": pages(*"abcd"), "no key": no_key, "link": link, "refused": {"status": "http_403", "error": True}, "gone": "drop"}
+                 "four": pages(*"abcd"), "no key": no_key, "link": link, "no object": {**pages(), "results": ["a"] * 7}, "refused": {"status": "http_403", "error": True}, "gone": "drop"}
         want = {"cooldown": "cooldown", "off": "unknown_engine", "empty": "no_results", "misread": "off_topic_dropped:10", "some dropped": "off_topic_dropped:4",
-                "four": "only_4_results", "no key": "result_without_url_key", "link": "unresolved_links", "refused": "http_403", "gone": "transport_error"}
+                "four": "only_4_results", "no key": "result_without_url_key", "link": "unresolved_links", "no object": "result_without_url_key", "refused": "http_403", "gone": "transport_error"}
         self.saved_run(7, {q: "tuvwxyz" for q in list(asked) + ["changed"]})
         code, out, rows = self.open_drift({**asked, "changed": pages(*"abcdefg"), "new": pages(*"abcdefg")})
         self.assertEqual({q: r.get("reason") for q, r in rows.items() if r.get("status") == "not_measured"}, want)
         self.assertEqual(rows["cooldown"]["retry_at"], later)
         self.assertFalse([q for q in asked if "pages" in rows[q] or "top10_overlap" in rows[q]])
         self.assertEqual(sum(r["capture"] != "ok" for r in out["rows"]), out["not_measured"], "how the daily reader counts them")
-        self.assertEqual((code, out["checked"], out["measured"], out["compared"], out["changed"]), (1, 12, 2, 1, 1))
-        self.assertEqual([(h["status"], h["summary"]) for h in Fake.hooks][0], ("changed", "SerpVet drift: Yahoo results changed for 1 of 1 compared questions, 10 not measured"))
+        self.assertEqual((code, out["checked"], out["measured"], out["compared"], out["changed"]), (1, 13, 2, 1, 1))
+        self.assertEqual([(h["status"], h["summary"]) for h in Fake.hooks][0], ("changed", "SerpVet drift: Yahoo results changed for 1 of 1 compared questions, 11 not measured"))
         self.assertEqual(Fake.hooks[1]["status"], "failing")
-        self.assertEqual(len(Fake.calls) - len(Fake.hooks), 12, "a long pause is not waited out")
+        self.assertEqual(len(Fake.calls) - len(Fake.hooks), 13, "a long pause is not waited out")
 
     def test_open_drift_waits_out_a_short_pause_once(self):
         def paused(seconds):
             at = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(seconds=seconds)
             return {"status": "failed", "results": [], "engines": {"yahoo": {"status": "degraded", "state": "failed", "reason": "cooldown", "retry_at": at.strftime("%Y-%m-%dT%H:%M:%S.000Z")}}}
-        code, out, rows = self.open_drift({"q": [paused(1), pages(*"abcdefg")]})
+        short = paused(3)
+        until = short["engines"]["yahoo"]["retry_at"]
+        now = lambda: datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        code, out, rows = self.open_drift({"q": lambda: pages(*"abcdefg") if now() >= until else short})   # answers only when the pause is over
         self.assertEqual((code, out["measured"], len(Fake.calls)), (0, 1, 2))
         code, out, rows = self.open_drift({"q": [paused(0)]})
         self.assertEqual((code, rows["q"]["reason"], len([c for c in Fake.calls if c.get("tool")])), (1, "cooldown", 2))

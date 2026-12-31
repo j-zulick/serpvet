@@ -9,7 +9,7 @@ All notable changes to this project are documented here. The format follows
 ### Changed
 
 - **The weekly drift check no longer depends on Google.** `JOB=drift` now compares each question's top 10 on Yahoo with the
-  week before, all questions every week. Google often answered with a CAPTCHA, and then nothing was measured. The check no
+  week before (after a missed week, the newest earlier run up to 35 days old), all questions every week. Google often answered with a CAPTCHA, and then nothing was measured. The check no
   longer watches Google's rankings or its AI Overview; `DRIFT_ENGINE=google` brings that back as it was. The first run on a
   new engine only records its pages. A shorter list of the same pages is not a change, and an answer with fewer than 5
   pages or with off-topic results dropped is `not_measured`. If more than half of the compared questions changed, the alert

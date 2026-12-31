@@ -418,7 +418,7 @@ def earlier_pages(root, query, settings, now):
                     pages = r.get("pages")
                     if isinstance(pages, list) and len(pages) >= DRIFT_MIN_PAGES and all(isinstance(p, str) for p in pages):
                         return at.strftime("%Y-%m-%dT%H:%M:%SZ"), pages
-        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
             continue
     return None
 
@@ -441,10 +441,10 @@ def open_pages(j, engine, query, settings):
             or (info.get("status") if info.get("status") != "ok" else None) or r.get("status") or "no_status"
     if why.startswith("off_topic_dropped"):   # part of the answer was for another query
         return r, info, [], why
-    keys = [x.get("url_key") for x in results]
+    keys = [x.get("url_key") if isinstance(x, dict) else None for x in results]
     if not all(isinstance(k, str) and k for k in keys):
         return r, info, [], "result_without_url_key"
-    if any(k.split("/")[0].endswith("search.yahoo.com") for k in keys):   # Yahoo's own redirect: another address on every search
+    if any(("." + k.split("/")[0]).endswith(".search.yahoo.com") for k in keys):   # Yahoo's own redirect: another address on every search
         return r, info, [], "unresolved_links"
     keys = list(dict.fromkeys(keys))
     return r, info, keys, None if len(keys) >= DRIFT_MIN_PAGES else "only_%d_results" % len(keys)

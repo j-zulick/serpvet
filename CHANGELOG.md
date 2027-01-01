@@ -14,6 +14,7 @@ All notable changes to this project are documented here. The format follows
   new engine only records its pages. A shorter list of the same pages is not a change, and an answer with fewer than 5
   pages or with off-topic results dropped is `not_measured`. If more than half of the compared questions changed, the alert
   says that it may be noise.
+- `@modelcontextprotocol/node` 2.1.3 in the gateway (was 2.1.2).
 
 ### Fixed
 

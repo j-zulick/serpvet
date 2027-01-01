@@ -2,6 +2,7 @@
 import datetime
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -17,6 +18,12 @@ PAGES = [{"url_key": "a.example/1", "ranks": [1, 1, None]}, {"url_key": "b.examp
          {"url_key": "c.example/3", "ranks": [None, 2, 1]}]
 
 
+def pages(*names, **extra):
+    """An open engine's answer: one result per name; the fields as the gateway sends them."""
+    return {"status": "ok", "results": [{"url": "https://%s.example/p" % n, "url_key": "%s.example/p" % n} for n in names],
+            "engines": {"yahoo": {"status": "ok", "state": "results", "results": len(names)}}, "left_out": {}, **extra}
+
+
 class Fake(BaseHTTPRequestHandler):
     calls = []
     hooks = []
@@ -26,6 +33,7 @@ class Fake(BaseHTTPRequestHandler):
     search = None   # engine-check tests: {engine: answer}; an int is an HTTP status, "drop" closes the connection
     saved = None    # citation-scorer tests: {job id or (job id, source id): answer}, same special answers
     captures = {}   # drift tests: {query: the capture's answer}
+    asked = None    # drift tests on an open engine: {query: answer, or a list of answers in turn}
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["content-length"])))
@@ -36,6 +44,15 @@ class Fake(BaseHTTPRequestHandler):
         if Fake.refuse:
             self.send_response(403); self.send_header("content-length", "0"); self.end_headers(); return
         a = body.get("arguments", {})
+        if Fake.asked is not None and body.get("tool") == "search":
+            out = Fake.asked[a["query"]]
+            out = (out.pop(0) if len(out) > 1 else out[0]) if isinstance(out, list) else out
+            out = out() if callable(out) else out
+            if out == "drop":
+                return
+            data = json.dumps(out).encode()
+            self.send_response(200); self.send_header("content-type", "application/json"); self.send_header("content-length", str(len(data))); self.end_headers()
+            self.wfile.write(data); return
         if (Fake.search is not None and body.get("tool") == "search") or (Fake.saved is not None and body.get("tool") in ("research_report", "verify")):
             out = (Fake.search[a["engines"][0]] if body["tool"] == "search" else
                    Fake.saved.get(a["job_id"] if body["tool"] == "research_report" else (a["job_id"], a["source_id"]), {"status": "job_not_found", "error": True}))
@@ -130,6 +147,7 @@ class OpsJobsTest(unittest.TestCase):
         Fake.search = None
         Fake.saved = None
         Fake.captures = {}
+        Fake.asked = None
 
     def tearDown(self):
         self.srv.shutdown()
@@ -229,6 +247,8 @@ class OpsJobsTest(unittest.TestCase):
             p = self.run_job(JOB=name, ALERT_WEBHOOK="", **extra)
             self.assertEqual(p.returncode, 1, name + ": " + p.stdout[-600:] + p.stderr[-300:])
             self.assertNotIn("synthetic-token", p.stdout + p.stderr, name)
+        p = self.run_job(JOB="drift", QUERIES="a", DRIFT_ENGINE="google", ALERT_WEBHOOK="")
+        self.assertEqual(p.returncode, 1, p.stdout)
 
     def test_exit_code_and_alert_of_a_failed_run(self):
         hook = "http://127.0.0.1:%d/hook" % self.srv.server_port
@@ -270,7 +290,7 @@ class OpsJobsTest(unittest.TestCase):
 
     def test_drift_and_engines_alert_through_the_webhook(self):
         hook = "http://127.0.0.1:%d/hook" % self.srv.server_port
-        p = self.run_job(JOB="drift", QUERIES="acme roadster", ALERT_WEBHOOK=hook)
+        p = self.run_job(JOB="drift", DRIFT_ENGINE="google", QUERIES="acme roadster", ALERT_WEBHOOK=hook)
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertIn('"top10_overlap": 0.333', p.stdout)
         self.assertEqual(Fake.hooks[-1]["job"], "drift")
@@ -296,7 +316,7 @@ class OpsJobsTest(unittest.TestCase):
         self.assertNotIn("location_shown", rows[1], "engines without a page shape get no location_shown key")
 
     def drift(self, **env):
-        p = self.run_job(JOB="drift", ALERT_WEBHOOK="http://127.0.0.1:%d/hook" % self.srv.server_port, **env)
+        p = self.run_job(**{"JOB": "drift", "DRIFT_ENGINE": "google", "ALERT_WEBHOOK": "http://127.0.0.1:%d/hook" % self.srv.server_port, **env})
         out = json.loads(p.stdout[p.stdout.index("{"):p.stdout.rindex("\n}") + 2])
         return p.returncode, out, {r["query"]: r for r in out["rows"]}
 
@@ -349,6 +369,133 @@ class OpsJobsTest(unittest.TestCase):
         self.assertEqual(sorted(list(rows) + out["waiting_for_their_week"]), qs)
         asked = [c["arguments"]["query"] for c in Fake.calls if c.get("tool") == "serp" and c["arguments"]["action"] == "capture"]
         self.assertEqual(asked, list(rows))
+
+    # The weekly comparison on an open engine. An earlier run is a saved drift.json in a folder named after its time.
+    SETTINGS = {"engine": "yahoo", "num": 10, "language": "en", "location": "none", "keys": 1}
+
+    def saved_run(self, days, rows, seconds=0):
+        at = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=days, seconds=seconds)
+        d = os.path.join(self.d, at.strftime("drift-%Y%m%dT%H%M%SZ")); os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, "drift.json"), "w") as f:
+            f.write(rows if isinstance(rows, str) else json.dumps({"rows": [
+                {"query": q, "capture": "ok", "settings": self.SETTINGS, "pages": ["%s.example/p" % n for n in names]} for q, names in rows.items()]}))
+        return d, at.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    def open_drift(self, asked, **env):
+        Fake.asked, Fake.calls, Fake.hooks = asked, [], []
+        return self.drift(**{"DRIFT_ENGINE": "", "DRIFT_PER_RUN": "", "GAP": "0", "QUERIES": ";;;".join(asked), **env})
+
+    def test_open_drift_asks_only_yahoo_and_the_first_run_has_nothing_to_compare(self):
+        qs = {"q%d" % i: pages(*"abcdefg") for i in range(1, 9)}
+        code, out, rows = self.open_drift(qs, LOCATION="Sarasota, FL")
+        self.assertEqual(code, 0)
+        self.assertEqual([c for c in Fake.calls], [{"tool": "search", "arguments": {"query": q, "engines": ["yahoo"], "location": "none", "language": "en", "num": 10}} for q in qs])
+        self.assertEqual({r["status"] for r in rows.values()}, {"no_previous_capture"})
+        self.assertEqual((out["engine"], out["checked"], out["measured"], out["compared"], out["changed"], out["alert"]), ("yahoo", 8, 8, 0, 0, "nothing_to_send"))
+        self.assertEqual(Fake.hooks, [])
+        for per_run, n in (("0", 8), ("4", 4)):
+            _, out, rows = self.open_drift(qs, DRIFT_PER_RUN=per_run)
+            self.assertEqual((len(rows), len(out["waiting_for_their_week"])), (n, 8 - n))
+
+    def test_open_drift_compares_with_the_week_before(self):
+        _, before_at = self.saved_run(7, {"same": "abcdefg", "one new": "abcdefg", "two new": "abcdefg", "shorter": "abcdefghij", "short enough": "abcdefg", "at the floor": "abcdefgh", "twice": "abcdefg"})
+        asked = {"same": pages(*"gfedcba"), "one new": pages(*"abcdefX"), "two new": pages(*"abcdeXY"), "shorter": pages(*"bdfhj"), "short enough": pages(*"abcde"), "at the floor": pages(*"abcdefXY"), "twice": pages(*"aabbccddeefg")}
+        code, out, rows = self.open_drift(asked)
+        self.assertEqual(code, 0)
+        self.assertEqual({q: r["top10_overlap"] for q, r in rows.items()}, {"same": 1.0, "one new": 0.75, "two new": 0.556, "shorter": 1.0, "short enough": 1.0, "at the floor": 0.6, "twice": 1.0})
+        self.assertEqual(rows["twice"]["pages"], ["%s.example/p" % n for n in "abcde"], "each page once, out of the first ten results")
+        self.assertEqual((out["compared"], out["changed"]), (7, 1))
+        self.assertEqual([h["summary"] for h in Fake.hooks], ["SerpVet drift: Yahoo results changed for 1 of 7 compared questions"])
+        c = Fake.hooks[0]["changed"][0]
+        self.assertEqual((c["query"], c["came"], c["went"], c["before_at"]), ("two new", ["X.example/p", "Y.example/p"], ["f.example/p", "g.example/p"], before_at))
+        # a change whose alert was lost fails the run, and is still a change when the job runs again the same day
+        Fake.hook_status = 500
+        code, out, _ = self.open_drift({"two new": pages(*"abcdeXY")})
+        self.assertEqual((code, out["changed"]), (1, 1))
+        Fake.hook_status = 204
+        code, out, _ = self.open_drift({"two new": pages(*"abcdeXY")})
+        self.assertEqual((code, out["changed"], out["alert"]), (0, 1, "sent_204"))
+
+    def test_open_drift_says_when_most_questions_changed(self):
+        self.saved_run(7, {"q1": "abcdefg", "q2": "abcdefg", "q3": "abcdefg"})
+        self.open_drift({"q1": pages(*"tuvwxyz"), "q2": pages(*"tuvwxyz"), "q3": pages(*"abcdefg")})
+        self.assertEqual(Fake.hooks[0]["summary"], "SerpVet drift: Yahoo results changed for 2 of 3 compared questions (possibly noise or an engine-wide change)")
+
+    def test_open_drift_picks_the_right_earlier_run(self):
+        good, other = {"q": "abcdefg"}, {"q": "tuvwxyz"}
+        now = pages(*"abcdefg")
+        failed = json.dumps({"rows": [{"query": "q", "capture": "failed", "status": "not_measured", "settings": self.SETTINGS}]})
+        row = {"query": "q", "capture": "ok", "settings": self.SETTINGS, "pages": ["t.example/p"] * 7}
+        skipped = [failed, "{not json", "[]", "{}", json.dumps({"rows": 3}), "[" * 200000, json.dumps({"rows": ["q"]}), json.dumps({"rows": [{**row, "pages": "tuvwxyz"}]}),
+                   json.dumps({"rows": [{**row, "pages": [1, 2, 3, 4, 5]}]}), json.dumps({"rows": [{"query": "q", "capture": "ok", "top10_overlap": 0.1}]})]
+        skipped += [json.dumps({"rows": [{**row, "settings": {**self.SETTINGS, k: v}}]}) for k, v in (("engine", "bing"), ("num", 5), ("language", "de"), ("location", "x"), ("keys", 2))]
+        old, before_at = self.saved_run(20, good)
+        for i, text in enumerate(skipped):
+            self.saved_run(1 + i, text)
+        d, _ = self.saved_run(25, other)
+        os.utime(os.path.join(old, "drift.json"), (1, 1))   # the folder's time decides, not the file's date
+        os.makedirs(os.path.join(self.d, "drift-notes")); os.makedirs(os.path.join(self.d, "engines-20260101T000000Z"))
+        code, out, rows = self.open_drift({"q": now})
+        self.assertEqual((code, rows["q"]["top10_overlap"], rows["q"]["before_at"]), (0, 1.0, before_at))
+
+    def test_open_drift_does_not_use_today_or_a_list_older_than_35_days(self):
+        self.saved_run(0, {"q": "tuvwxyz"})
+        self.saved_run(36, {"q": "tuvwxyz"})
+        self.assertEqual(self.open_drift({"q": pages(*"abcdefg")})[2]["q"]["status"], "no_previous_capture")
+        self.saved_run(34, {"q": "abcdefg"})
+        self.assertEqual(self.open_drift({"q": pages(*"abcdefg")})[2]["q"]["top10_overlap"], 1.0)
+
+    def test_open_drift_what_cannot_be_compared_is_not_measured(self):
+        later = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(minutes=15)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        yahoo = lambda **e: {"status": "failed", "results": [], "engines": {"yahoo": e}, "left_out": {}}
+        no_key, link = pages(*"abcdefg"), pages(*"abcdefg")
+        del no_key["results"][3]["url_key"]
+        link["results"][3]["url_key"] = "r.search.yahoo.com/_ylt=abc"
+        asked = {"cooldown": yahoo(status="degraded", state="failed", reason="cooldown", retry_at=later),
+                 "off": {"status": "no_engines", "results": [], "engines": {}, "left_out": {"yahoo": "unknown_engine"}},
+                 "empty": {"status": "no_results", "results": [], "engines": {"yahoo": {"status": "ok", "state": "zero_results"}}},
+                 "misread": yahoo(status="answered_another_query", state="failed", reason="off_topic_dropped:10"),
+                 "some dropped": pages(*"abcdef", engines={"yahoo": {"status": "ok", "state": "results", "reason": "off_topic_dropped:4"}}),
+                 "four": pages(*"abcd"), "no key": no_key, "link": link, "no object": {**pages(), "results": ["a"] * 7}, "refused": {"status": "http_403", "error": True}, "gone": "drop"}
+        want = {"cooldown": "cooldown", "off": "unknown_engine", "empty": "no_results", "misread": "off_topic_dropped:10", "some dropped": "off_topic_dropped:4",
+                "four": "only_4_results", "no key": "result_without_url_key", "link": "unresolved_links", "no object": "result_without_url_key", "refused": "http_403", "gone": "transport_error"}
+        self.saved_run(7, {q: "tuvwxyz" for q in list(asked) + ["changed"]})
+        code, out, rows = self.open_drift({**asked, "changed": pages(*"abcdefg"), "new": pages(*"abcdefg")})
+        self.assertEqual({q: r.get("reason") for q, r in rows.items() if r.get("status") == "not_measured"}, want)
+        self.assertEqual(rows["cooldown"]["retry_at"], later)
+        self.assertFalse([q for q in asked if "pages" in rows[q] or "top10_overlap" in rows[q]])
+        self.assertEqual(sum(r["capture"] != "ok" for r in out["rows"]), out["not_measured"], "how the daily reader counts them")
+        self.assertEqual((code, out["checked"], out["measured"], out["compared"], out["changed"]), (1, 13, 2, 1, 1))
+        self.assertEqual([(h["status"], h["summary"]) for h in Fake.hooks][0], ("changed", "SerpVet drift: Yahoo results changed for 1 of 1 compared questions, 11 not measured"))
+        self.assertEqual(Fake.hooks[1]["status"], "failing")
+        self.assertEqual(len(Fake.calls) - len(Fake.hooks), 13, "a long pause is not waited out")
+
+    def test_open_drift_waits_out_a_short_pause_once(self):
+        def paused(seconds):
+            at = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(seconds=seconds)
+            return {"status": "failed", "results": [], "engines": {"yahoo": {"status": "degraded", "state": "failed", "reason": "cooldown", "retry_at": at.strftime("%Y-%m-%dT%H:%M:%S.000Z")}}}
+        short = paused(3)
+        until = short["engines"]["yahoo"]["retry_at"]
+        now = lambda: datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        code, out, rows = self.open_drift({"q": lambda: pages(*"abcdefg") if now() >= until else short})   # answers only when the pause is over
+        self.assertEqual((code, out["measured"], len(Fake.calls)), (0, 1, 2))
+        code, out, rows = self.open_drift({"q": [paused(0)]})
+        self.assertEqual((code, rows["q"]["reason"], len([c for c in Fake.calls if c.get("tool")])), (1, "cooldown", 2))
+
+    def test_drift_refuses_an_engine_it_does_not_know(self):
+        for name in ("searxng", "free", "all", "altavista", "yahoo,bing"):
+            Fake.calls = []
+            p = self.run_job(JOB="drift", DRIFT_ENGINE=name, QUERIES="a", ALERT_WEBHOOK="")
+            self.assertEqual((p.returncode, Fake.calls), (1, []), name)
+            self.assertIn("DRIFT_ENGINE must be one of", p.stdout)
+
+    def test_the_komodo_stack_passes_every_drift_setting(self):
+        root = os.path.join(HERE, "..")
+        names = set(re.findall(r'env\("(DRIFT_[A-Z_]+)"', open(os.path.join(HERE, "ops_jobs.py")).read()))
+        self.assertEqual(names, {"DRIFT_ENGINE", "DRIFT_MIN_OVERLAP", "DRIFT_PER_RUN"})
+        stack = open(os.path.join(root, "deploy", "komodo", "serpvet-ops.stack.yaml")).read()
+        for n in names | {"GAP"}:
+            self.assertIn("      %s: ${%s:-}" % (n, n), stack)
 
     # What the gateway answers when every row an engine gave was dropped as off topic.
     @staticmethod
@@ -637,8 +784,42 @@ if __name__ == "__main__":
     unittest.main()
 
 
+def yacy_xml(pages, local=0, loader=0, state="running"):   # the parts of YaCy's own status_p.xml template that matter here
+    return ("""<?xml version="1.0"?>
+<status>
+  <ppm>12</ppm>
+  <traffic><in>900</in><crawler>7</crawler></traffic>
+  <dbsize>
+    <urlpublictext>%s</urlpublictext>
+    <urlpublictextSegmentCount>3</urlpublictextSegmentCount>
+    <webgraph>0</webgraph>
+  </dbsize>
+  <loaderqueue>
+    <size>%d</size>
+    <max>200</max>
+  </loaderqueue>
+  <localcrawlerqueue>
+    <size>%d</size>
+    <state>%s</state>
+  </localcrawlerqueue>
+  <limitcrawlerqueue>
+    <size>0</size>
+    <state>running</state>
+  </limitcrawlerqueue>
+  <remotecrawlerqueue>
+    <size>9</size>
+    <state>paused</state>
+  </remotecrawlerqueue>
+  <noloadcrawlerqueue>
+    <size>0</size>
+    <state>running</state>
+  </noloadcrawlerqueue>
+</status>""" % (pages, loader, local, state))
+
+
 class FakeYacy(BaseHTTPRequestHandler):
     seen = []
+    status = []   # the status pages to answer with, in order; the last one stays
 
     def log_message(self, *a):
         pass
@@ -653,8 +834,8 @@ class FakeYacy(BaseHTTPRequestHandler):
             body = b"started"
         elif self.path == "/Crawler_p.html":
             body = b'<input type="hidden" name="transactionToken" value="tok123">'
-        elif self.path == "/api/status_p.json":
-            body = json.dumps({"urlpublictextSize": 42, "localcrawlqueue": 3}).encode()
+        elif self.path == "/api/status_p.xml":
+            body = (FakeYacy.status.pop(0) if len(FakeYacy.status) > 1 else FakeYacy.status[0]).encode()
         elif self.path.startswith("/yacysearch.json"):
             body = json.dumps({"channels": [{"items": [{"link": "https://docs.example/a"}, {"link": "https://docs.example/b"}]}]}).encode()
         else:
@@ -685,7 +866,9 @@ class YacyJob(unittest.TestCase):
             def save(self, name, obj):
                 saved[name] = obj
 
-        old = dict(ops_jobs.ENV)
+        old, poll = dict(ops_jobs.ENV), ops_jobs.YACY_POLL
+        ops_jobs.YACY_POLL = 0.01
+        FakeYacy.seen, FakeYacy.status = [], [yacy_xml(40, local=3), yacy_xml(41, loader=1), yacy_xml(42)]
         try:
             ops_jobs.ENV.update({"YACY_URL": "http://127.0.0.1:%d" % srv.server_address[1], "YACY_PASSWORD": "s3cret",
                                  "SEEDS": "https://docs.example/;;;not a url", "QUERY": "free threading"})
@@ -696,18 +879,75 @@ class YacyJob(unittest.TestCase):
             self.assertEqual(out["admin_login"], 200)
             self.assertEqual(out["crawls"][0], {"seed": "https://docs.example/", "status": 200, "token": True})
             self.assertEqual(out["crawls"][1]["status"], "invalid_url")
-            self.assertEqual(out["index"], {"urlpublictextSize": 42, "localcrawlqueue": 3})
+            self.assertEqual(out["index"], {"pages": 42, "waiting": 0})
+            self.assertEqual(out["indexing"]["outcome"], "done")
+            self.assertEqual(out["problems"], ["crawl not a url: invalid_url"])
+            last_status = max(i for i, p in enumerate(FakeYacy.seen) if p == "/api/status_p.xml")
+            search = [i for i, p in enumerate(FakeYacy.seen) if p.startswith("/yacysearch.json")]
+            self.assertEqual(len(search), 1)
+            self.assertGreater(search[0], last_status)   # the search comes after the last look at the queues
             self.assertTrue(out["password_yaml_safe"])
             self.assertEqual(out["search"]["results"], 2)
             self.assertNotIn("s3cret", json.dumps(out))
             self.assertTrue(any("transactionToken=tok123" in p for p in FakeYacy.seen))
+
+            # still indexing when the time is up: no search, and the run fails with the reason
+            FakeYacy.seen, FakeYacy.status = [], [yacy_xml(42, local=3)]
+            ops_jobs.ENV.update({"SEEDS": "https://docs.example/", "YACY_WAIT": "0"})
+            out = ops_jobs.job_yacy(J())
+            self.assertEqual(out["search"], {"query": "free threading", "status": "not_run", "reason": "still_indexing"})
+            self.assertEqual(out["index"], {"pages": 42, "waiting": 3})
+            self.assertEqual(ops_jobs.problems("yacy", out), ["indexing: still_indexing after 0 s"])
+            self.assertFalse(any(p.startswith("/yacysearch.json") for p in FakeYacy.seen))
+
+            # no new crawl: the search runs at once, whatever else YaCy is doing; no QUERY: nothing to wait for
+            ops_jobs.ENV["SEEDS"] = ""
+            out = ops_jobs.job_yacy(J())
+            self.assertEqual((out["search"]["results"], out["problems"], "indexing" in out), (2, [], False))
+            ops_jobs.ENV.update({"SEEDS": "https://docs.example/", "QUERY": ""})
+            out = ops_jobs.job_yacy(J())
+            self.assertEqual(("search" in out, out["problems"], "indexing" in out), (False, [], False))
+            FakeYacy.status = ["<html>an error page</html>"]
+            self.assertEqual(ops_jobs.job_yacy(J())["problems"], ["status page: unreadable"])
+
             ops_jobs.ENV["YACY_PASSWORD"] = "wrong"
             self.assertEqual(ops_jobs.job_yacy(J())["status"], "login_failed")
             ops_jobs.ENV.pop("YACY_PASSWORD")
             self.assertEqual(ops_jobs.job_yacy(J())["status"], "no_password")
         finally:
             ops_jobs.ENV.clear(); ops_jobs.ENV.update(old)
+            ops_jobs.YACY_POLL = poll
             srv.shutdown()
+
+    def test_state_from_yacys_status_page(self):
+        st = ops_jobs.yacy_state(yacy_xml("1,234", local=2, loader=1, state="paused"))
+        self.assertEqual(st, {"pages": 1234, "paused": True,
+                              "waiting": {"loaderqueue": 1, "localcrawlerqueue": 2, "limitcrawlerqueue": 0, "noloadcrawlerqueue": 0}})
+        self.assertFalse(ops_jobs.yacy_state(yacy_xml(5))["paused"])   # the remote crawl is paused, the local one is not
+        for page in ("", None, "<html>no</html>", yacy_xml(""), yacy_xml(5).replace("<loaderqueue>", "<other>")):
+            self.assertIsNone(ops_jobs.yacy_state(page))
+
+    def test_waits_until_the_queues_are_empty_and_the_index_stands_still(self):
+        def run(pages, limit=900):
+            now, left = [0], list(pages)
+
+            def sleep(s):
+                now[0] += s
+            reads = []
+
+            def read():
+                reads.append(now[0])
+                return ops_jobs.yacy_state(left.pop(0) if len(left) > 1 else left[0])
+            outcome, state, seconds = ops_jobs.yacy_settled(read, limit, clock=lambda: now[0], sleep=sleep)
+            return outcome, state and state["pages"], seconds, len(reads)
+        # today's case: an empty queue at the start, then pages arrive; the first readings must not count as the end
+        self.assertEqual(run([yacy_xml(10), yacy_xml(10), yacy_xml(12), yacy_xml(15, local=4), yacy_xml(15), yacy_xml(15), yacy_xml(15)]), ("done", 15, 60, 7))
+        self.assertEqual(run([yacy_xml(10)]), ("done", 10, 20, 3))   # nothing new to index
+        self.assertEqual(run([yacy_xml(10, loader=1)], 60), ("still_indexing", 10, 60, 7))
+        self.assertEqual(run([yacy_xml(10, local=2, state="paused")]), ("crawl_paused", 10, 0, 1))
+        self.assertEqual(run(["", "", yacy_xml(10)]), ("done", 10, 40, 5))   # two unreadable answers are passed over
+        self.assertEqual(run([yacy_xml(10), ""]), ("status_unreadable", 10, 30, 4))
+
 
 
 class FakeLlm(BaseHTTPRequestHandler):

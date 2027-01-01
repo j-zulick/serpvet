@@ -1,7 +1,7 @@
 # Alerts to email with n8n
 
 `bench/ops_jobs.py` POSTs a JSON alert to `ALERT_WEBHOOK` when `JOB=engines` finds a failing engine, when `JOB=drift`
-finds changed results, and when any job stops with an error. This folder holds an n8n workflow that turns those alerts
+finds changed results (on Yahoo, unless `DRIFT_ENGINE` names another engine), and when any job stops with an error. This folder holds an n8n workflow that turns those alerts
 into email.
 
 1. In n8n, create a workflow and use **Import from URL** (or paste the file) with

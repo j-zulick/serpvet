@@ -48,7 +48,7 @@ Back it up with `scripts/deploy.sh`, which saves a copy before every upgrade.
 ## Publishing a release
 
 1. Bump every version field and add the CHANGELOG entry (`## [X.Y.Z] - YYYY-MM-DD`, Keep a Changelog).
-2. Check: `node scripts/release-check.mjs --run-tests` and
+2. Check: `scripts/check-local.sh` (the release check among others) and
    `node scripts/check-release-numbering.mjs --next X.Y.Z --tags` must both pass, and CI on `main` must be green.
 3. Merge the release PR. Once CI passes on `main`, the `tag-on-merge` workflow tags that commit `vX.Y.Z` (the newest
    CHANGELOG version, if it has no tag yet) and starts the `release` workflow. You can also push the tag yourself.
@@ -111,8 +111,12 @@ How the pieces fit:
   without the success it states (a refused call, a failed capture, a child script that observed nothing), also exits 1,
   so the Procedure run fails. When `JOB=drift` finds a
   change or `JOB=engines` a failing engine, the run exits 1 only if the alert was not delivered. A question
-  drift could not measure, an empty answer included, also fails the run. `JOB=drift` asks at most
-  `DRIFT_PER_RUN` questions a week (default 4) and takes a longer list in turns. Drift captures send no location, so for place-dependent queries Google picks one per request:
+  drift could not measure, an empty answer included, also fails the run. `JOB=drift` compares
+  each question's top 10 with the week before on one engine, `DRIFT_ENGINE` (default `yahoo`), so a Google CAPTCHA doesn't
+  stop it. It does not watch Google's rankings or its AI Overview. The next run compares with the pages in earlier runs'
+  `drift.json`, so keep the results folder. A list from today or older than 35 days is not used.
+  `DRIFT_ENGINE=google` watches Google and its AI Overview instead. It asks at most
+  `DRIFT_PER_RUN` questions a week (default 4 there, all on the other engines) and takes a longer list in turns. Those captures send no location, so for place-dependent queries Google picks one per request:
   listing pages for different towns can make two captures minutes apart share no page (seen live for
   "f-150 lariat fx4 for sale florida"). Read a low overlap on such queries as location churn, not a ranking change.
 - **A daily public-site check.** A third copy of the ops stack with a fixed Environment (`JOB=site`, `REF=main`,

@@ -6,8 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **The weekly drift check no longer depends on Google.** `JOB=drift` now compares each question's top 10 on Yahoo with the
+  week before (after a missed week, the newest earlier run up to 35 days old), all questions every week. Google often answered with a CAPTCHA, and then nothing was measured. The check no
+  longer watches Google's rankings or its AI Overview; `DRIFT_ENGINE=google` brings that back as it was. The first run on a
+  new engine only records its pages. A shorter list of the same pages is not a change, and an answer with fewer than 5
+  pages or with off-topic results dropped is `not_measured`. If more than half of the compared questions changed, the alert
+  says that it may be noise.
+
 ### Fixed
 
+- **`JOB=yacy` searches only after YaCy has finished indexing.** It asked the index right after starting the crawl and
+  found nothing, although the pages were there seconds later. It now waits until no page is queued and the index has
+  stopped growing, at most `YACY_WAIT` seconds (default 900). If YaCy is still indexing by then, the search is not run and the
+  job fails, saying so. The job also reports the number of pages in the index again; it had read a page that YaCy answers without numbers.
 - **A search Google has just refused says why, and when Google is asked again.** The `google` entry of such
   a `search` answer now has `reason` and, when it is known, `retry_at`. Until now a search that didn't name its engines, which is the default,
   had neither. One that named Google gave the time only for the searches skipped during a pause, not for the refusal that

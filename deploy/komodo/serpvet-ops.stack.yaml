@@ -313,7 +313,9 @@ services:
       YACY_PASSWORD: ${YACY_PASSWORD:-}        # set to the Komodo secret variable in the stack Environment, never in this file
       SEEDS: ${SEEDS:-}
       CRAWL_DEPTH: ${CRAWL_DEPTH:-}
+      YACY_WAIT: ${YACY_WAIT:-}                # JOB=yacy: seconds to wait for the indexing to end before QUERY runs (default 900)
       PLANNER_URL: ${PLANNER_URL:-}
+      DRIFT_ENGINE: ${DRIFT_ENGINE:-}          # JOB=drift: the one engine it compares (default yahoo; bing, brave or google)
       DRIFT_MIN_OVERLAP: ${DRIFT_MIN_OVERLAP:-}
       DRIFT_PER_RUN: ${DRIFT_PER_RUN:-}
       ALERT_WEBHOOK: ${ALERT_WEBHOOK:-}

@@ -17,12 +17,16 @@ summary. The client token is read from TOKEN_FILE and never printed. Standard li
     JOB=compare3  serp action=compare for each query in QUERIES (";;;"-separated): signed in, personalisation off and
                   signed out, desktop, with pairwise overlap by page and by site, and each list's length
     JOB=peek      print part of a saved JSON file: PEEK (path), PEEK_KEYS (comma-separated keys or list indexes)
-    JOB=drift     capture each query in QUERIES (or QFILE) on desktop, signed out, and compare it with that query's previous
-                  capture: top-10 overlap, pages that came and went, AI Overview change, and the blocks the new page showed
-                  (map pack, listings, ads, panels: the capture's non-zero left_out counts). Alerts when overlap falls below
-                  DRIFT_MIN_OVERLAP (default 0.6) or the AI Overview appears or disappears. A query Google didn't answer
-                  is "not_measured", with the reason: it never counts as changed, and it fails the run. Longer lists take turns: DRIFT_PER_RUN
-                  queries a week (default 4, because the gateway allows 6 Google searches an hour; 0 = all at once)
+    JOB=drift     ask each query in QUERIES (or QFILE) on one engine, DRIFT_ENGINE (default yahoo; bing, brave or google), and
+                  compare its top 10 with that query's previous run: overlap, and the pages that came and went. Alerts when
+                  the overlap falls below DRIFT_MIN_OVERLAP (default 0.6). A query that can't be compared fairly (no answer,
+                  results dropped as off topic, fewer than 5 pages) is "not_measured", with the reason: it never counts as
+                  changed, and it fails the run. DRIFT_PER_RUN queries a week, longer lists in turns (0 = all at once).
+                  An open engine: all queries by default, GAP seconds apart (default 5), nothing sent to Google. Each run's
+                  drift.json holds the pages the next run compares with, up to 35 days old, so keep OUT_DIR.
+                  google: signed-out desktop captures from the gateway's history, 4 queries a week by default (the gateway
+                  allows 6 Google searches an hour). Also alerts when the AI Overview appears or disappears, and shows the
+                  page's other blocks (map pack, listings, ads, panels).
     JOB=mcp       the MCP endpoint, read-only: server/discover and tools/list on protocol 2026-07-28 (no initialize), then a
                   2025-era initialize and tools/list; reports versions, resultType and tool counts
     JOB=crawl     one page of CRAWL_URL through the crawl tool twice: plain HTTP, then rendered in a browser as CRAWL_DEVICE
@@ -30,8 +34,9 @@ summary. The client token is read from TOKEN_FILE and never printed. Standard li
                   Needs a client token granted the crawl tool; without that grant both calls come back http_403
     JOB=yacy      your own YaCy index: checks YACY_URL answers (anonymous gets 401, the admin login 200), starts a crawl for
                   each URL in SEEDS (";;;"-separated, depth CRAWL_DEPTH, default 2, same domain), reports the index size and
-                  runs QUERY against the local index. The admin password comes from YACY_PASSWORD (a Komodo secret) and is
-                  never printed.
+                  runs QUERY against the local index. After a new crawl it first waits until YaCy has finished indexing, at
+                  most YACY_WAIT seconds (default 900). Still indexing then: QUERY is not run and the job fails, saying so;
+                  YaCy crawls on. The admin password comes from YACY_PASSWORD (a Komodo secret) and is never printed.
     JOB=planner   the local planner model at PLANNER_URL (OpenAI-compatible, e.g. http://<private-ip>:8080/v1): lists its models
                   and asks for a short search plan for QUESTION, reporting status, time and the queries it proposed.
     JOB=engines   one search per engine in ENGINES (default bing,brave,yahoo,duckduckgo,google) for QUERY; alerts on an engine
@@ -366,7 +371,126 @@ def ai_shown(search):
     return page_blocks(search).get("ai_overview", 0) > 0
 
 
+DRIFT_OPEN = ("yahoo", "bing", "brave")   # engines the gateway can ask by name; "searxng", "free" and "all" are groups, not one list
+DRIFT_MIN_PAGES = 5       # with fewer, one replaced page already moves the overlap below the default floor
+DRIFT_MAX_AGE_DAYS = 35   # an older list would be reported as this week's change
+RUN_TIME = re.compile(r"drift-(\d{8}T\d{6})Z")
+
+
 def job_drift(j):
+    engine = env("DRIFT_ENGINE", "yahoo")
+    if engine != "google" and engine not in DRIFT_OPEN:
+        raise ValueError("DRIFT_ENGINE must be one of google, " + ", ".join(DRIFT_OPEN))
+    return drift_google(j) if engine == "google" else drift_open(j, engine)
+
+
+def drift_result(j, rows, changed, waiting, summary, more=None):
+    missed = [r for r in rows if r.get("status") == "not_measured"]
+    counts = {"checked": len(rows), "measured": len(rows) - len(missed), "not_measured": len(missed), "changed": len(changed), **(more or {})}
+    sent = alert({"job": "drift", "status": "changed", "summary": summary + (", %d not measured" % len(missed) if missed else ""),
+                  "changed": changed, "checked": len(rows), "not_measured": missed}) if changed else "nothing_to_send"
+    out = {**counts, "alert": sent, "waiting_for_their_week": waiting, "rows": rows}
+    j.save("drift.json", out)
+    return out
+
+
+def page_overlap(now, before):
+    """Shared pages of two lists, measured against the shorter one, so that a shorter list alone is no change. For lists of
+    equal length this is shared / all pages (Jaccard)."""
+    shared = len(set(now) & set(before))
+    return round(shared / (2 * min(len(set(now)), len(set(before))) - shared), 3)
+
+
+def earlier_pages(root, query, settings, now):
+    """(time, pages) of the newest earlier drift run that measured this question with the same settings, or None. Runs of
+    today don't count: a second run would compare with the first and lose its change. A file of another shape is skipped."""
+    runs = sorted(((m[1], n) for n in os.listdir(root) if (m := RUN_TIME.fullmatch(n))), reverse=True)
+    for stamp, name in runs:
+        try:
+            at = datetime.datetime.strptime(stamp, "%Y%m%dT%H%M%S").replace(tzinfo=datetime.timezone.utc)
+            if at.date() >= now.date():
+                continue
+            if now - at > datetime.timedelta(days=DRIFT_MAX_AGE_DAYS):
+                return None
+            with open(os.path.join(root, name, "drift.json")) as f:
+                rows = json.load(f)["rows"]
+            for r in rows:
+                if r.get("query") == query and r.get("settings") == settings and r.get("status") != "not_measured":
+                    pages = r.get("pages")
+                    if isinstance(pages, list) and len(pages) >= DRIFT_MIN_PAGES and all(isinstance(p, str) for p in pages):
+                        return at.strftime("%Y-%m-%dT%H:%M:%SZ"), pages
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+            continue
+    return None
+
+
+def seconds_until(when):
+    try:
+        return (datetime.datetime.fromisoformat(when.replace("Z", "+00:00")) - datetime.datetime.now(datetime.timezone.utc)).total_seconds()
+    except (AttributeError, TypeError, ValueError):
+        return None
+
+
+def open_pages(j, engine, query, settings):
+    """One question to one open engine: (answer, engine's entry, pages, None), or a reason in place of None when it can't be compared."""
+    r = j.call("search", {"query": query, "engines": [engine], "location": settings["location"], "language": settings["language"], "num": settings["num"]})
+    info = (r.get("engines") or {}).get(engine) or {}
+    why = str(info.get("reason") or "")
+    results = (r.get("results") or [])[:settings["num"]]
+    if r.get("status") != "ok":
+        return r, info, [], r.get("reason") or r.get("error_code") or why or (r.get("left_out") or {}).get(engine) \
+            or (info.get("status") if info.get("status") != "ok" else None) or r.get("status") or "no_status"
+    if why.startswith("off_topic_dropped"):   # part of the answer was for another query
+        return r, info, [], why
+    keys = [x.get("url_key") if isinstance(x, dict) else None for x in results]
+    if not all(isinstance(k, str) and k for k in keys):
+        return r, info, [], "result_without_url_key"
+    if any(("." + k.split("/")[0]).endswith(".search.yahoo.com") for k in keys):   # Yahoo's own redirect: another address on every search
+        return r, info, [], "unresolved_links"
+    keys = list(dict.fromkeys(keys))
+    return r, info, keys, None if len(keys) >= DRIFT_MIN_PAGES else "only_%d_results" % len(keys)
+
+
+def drift_open(j, engine):
+    """The weekly comparison on one open engine. Its answers aren't in the gateway's history, so each run's own drift.json
+    keeps the pages that the next one compares with."""
+    floor, gap, rows, changed, compared = float(env("DRIFT_MIN_OVERLAP", "0.6")), int(env("GAP", "5")), [], [], 0
+    now = datetime.datetime.strptime(RUN_TIME.fullmatch(os.path.basename(j.out))[1], "%Y%m%dT%H%M%S").replace(tzinfo=datetime.timezone.utc)
+    settings = {"engine": engine, "num": 10, "language": "en", "location": "none", "keys": 1}   # keys: raise it when url_key changes its form
+    every = queries_from_env()
+    due = this_weeks(every, int(env("DRIFT_PER_RUN", "0")), now.date())
+    for i, q in enumerate(due):
+        if i:
+            time.sleep(gap)
+        r, info, pages, reason = open_pages(j, engine, q, settings)
+        wait = seconds_until(info.get("retry_at")) if reason else None
+        if wait is not None and wait <= 120:   # a short pause after one bad page; a refusal pauses for longer and is left alone
+            time.sleep(max(wait, 0) + 1)
+            r, info, pages, reason = open_pages(j, engine, q, settings)
+        if reason:
+            capture = r.get("status") if r.get("status") != "ok" else "not_comparable"   # never "ok": readers count by it
+            rows.append({"query": q, "capture": capture, "status": "not_measured", "reason": reason, "settings": settings,
+                         **({"retry_at": info["retry_at"]} if info.get("retry_at") else {})})
+            continue
+        row = {"query": q, "capture": "ok", "settings": settings, "pages": pages}
+        old = earlier_pages(os.path.dirname(j.out), q, settings, now)
+        if not old:
+            rows.append({**row, "status": "no_previous_capture"})
+            continue
+        compared += 1
+        ov = page_overlap(pages, old[1])
+        row.update(before_at=old[0], top10_overlap=ov, came=[k for k in pages if k not in old[1]], went=[k for k in old[1] if k not in pages],
+                   now_results=len(pages), before_results=len(old[1]))
+        if ov < floor:
+            changed.append(row)
+        rows.append(row)
+    summary = "SerpVet drift: %s results changed for %d of %d compared questions" % (engine.capitalize(), len(changed), compared)
+    if compared > 1 and len(changed) * 2 > compared:
+        summary += " (possibly noise or an engine-wide change)"
+    return drift_result(j, rows, changed, [q for q in every if q not in due], summary, {"engine": engine, "compared": compared})
+
+
+def drift_google(j):
     floor, rows, changed = float(env("DRIFT_MIN_OVERLAP", "0.6")), [], []
     every = queries_from_env()
     due = this_weeks(every, int(env("DRIFT_PER_RUN", "4")), datetime.datetime.now(datetime.timezone.utc).date())
@@ -406,15 +530,8 @@ def job_drift(j):
         if (ov is not None and ov < floor) or row["ai_overview"]["before"] != row["ai_overview"]["now"]:
             changed.append(row)
         rows.append(row)
-    missed = [r for r in rows if r.get("status") == "not_measured"]
-    counts = {"checked": len(rows), "measured": len(rows) - len(missed), "not_measured": len(missed), "changed": len(changed)}
-    waiting = [q for q in every if q not in due]
-    sent = alert({"job": "drift", "status": "changed", "summary": "SerpVet drift: %d of %d measured queries changed%s" % (
-                      len(changed), counts["measured"], ", %d not measured" % len(missed) if missed else ""),
-                  "changed": changed, "checked": len(rows), "not_measured": missed}) if changed else "nothing_to_send"
-    out = {**counts, "alert": sent, "waiting_for_their_week": waiting, "rows": rows}
-    j.save("drift.json", out)
-    return out
+    measured = sum(r.get("status") != "not_measured" for r in rows)
+    return drift_result(j, rows, changed, [q for q in every if q not in due], "SerpVet drift: %d of %d measured queries changed" % (len(changed), measured))
 
 
 def job_mcp(j):
@@ -632,6 +749,49 @@ def http_status(opener, url, timeout=20):
         return type(e).__name__, ""
 
 
+YACY_QUEUES = ("loaderqueue", "localcrawlerqueue", "limitcrawlerqueue", "noloadcrawlerqueue")   # remote crawls are other peers' work
+YACY_POLL, YACY_STEADY = 10, 3   # seconds between two readings; readings in a row that must be alike
+
+
+def yacy_state(xml):
+    """Pages in the index, pages waiting per crawl queue, and whether the crawl is paused, from YaCy's /api/status_p.xml;
+    None when a number is missing."""
+    def number(path):
+        pat = "".join(r"<%s\b[^>]*>(?:(?!</%s>).)*?" % (t, t) for t in path[:-1]) + r"<%s>\s*([\d.,]+)\s*</%s>" % (path[-1], path[-1])
+        m = re.search(pat, xml or "", re.S)
+        digits = re.sub(r"\D", "", m.group(1)) if m else ""
+        return int(digits) if digits else None
+    pages, waiting = number(("dbsize", "urlpublictext")), {q: number((q, "size")) for q in YACY_QUEUES}
+    if pages is None or None in waiting.values():
+        return None
+    return {"pages": pages, "waiting": waiting, "paused": bool(re.search(r"<localcrawlerqueue>(?:(?!</localcrawlerqueue>).)*<state>\s*paused", xml, re.S))}
+
+
+def yacy_settled(read, limit, clock=time.monotonic, sleep=time.sleep):
+    """Reads YaCy's state until nothing waits in a crawl queue and the index stopped growing, YACY_STEADY readings in a row:
+    a crawl just started has an empty queue too, and a page is counted in no queue while it is being indexed. Returns
+    (outcome, last state, seconds): done, still_indexing, crawl_paused or status_unreadable."""
+    start, last, alike, unreadable = clock(), None, 0, 0
+    while True:
+        state = read()
+        if state is None:
+            unreadable, alike = unreadable + 1, 0
+            if unreadable >= YACY_STEADY:
+                return "status_unreadable", last, round(clock() - start)
+        else:
+            unreadable = 0
+            idle = not any(state["waiting"].values())
+            if state["paused"] and state["waiting"]["localcrawlerqueue"]:
+                return "crawl_paused", state, round(clock() - start)
+            alike = (alike + 1 if last and last["pages"] == state["pages"] else 1) if idle else 0
+            last = state
+            if alike >= YACY_STEADY:
+                return "done", state, round(clock() - start)
+        if clock() - start + YACY_POLL > limit:
+            return "still_indexing" if last else "status_unreadable", last, round(clock() - start)
+        sleep(YACY_POLL)
+
+
 def job_yacy(j):
     base = env("YACY_URL", "http://yacy:8090").rstrip("/")
     user, password = env("YACY_USER", "admin"), env("YACY_PASSWORD")
@@ -665,21 +825,22 @@ def job_yacy(j):
         code, _ = http_status(op, base + "/Crawler_p.html?" + yacy_crawl_query(seed, token, int(env("CRAWL_DEPTH", "2"))), timeout=60)
         crawls.append({"seed": seed, "status": code, "token": bool(token)})
     out["crawls"] = crawls
-    code, body = http_status(op, base + "/api/status_p.json")
-    try:
-        st = json.loads(body) if code == 200 else {}
-    except ValueError:
-        st = {}
-    flat = {}
-    for k, v in (st.items() if isinstance(st, dict) else []):   # numbers at the top level or one level down
-        if isinstance(v, (int, float)) and not isinstance(v, bool):
-            flat[k] = v
-        elif isinstance(v, dict):
-            flat.update({f"{k}.{k2}": v2 for k2, v2 in v.items() if isinstance(v2, (int, float)) and not isinstance(v2, bool)})
-    sizes = {k: v for k, v in flat.items() if re.search(r"(?i)size|count|queue|docs|urls", k)}
-    out["index"] = sizes or {"status": code, "keys": sorted(flat)[:40]}
+
+    def read():
+        code, body = http_status(op, base + "/api/status_p.xml")
+        return yacy_state(body) if code == 200 else None
+
     q = env("QUERY")
-    if q:
+    waited = bool(q) and any(c["status"] == 200 for c in crawls)   # only a search after a new crawl has to wait
+    if waited:
+        outcome, state, seconds = yacy_settled(read, int(env("YACY_WAIT", "900")))
+        out["indexing"] = {"outcome": outcome, "seconds": seconds}
+    else:
+        state = read()
+    out["index"] = {"pages": state["pages"], "waiting": sum(state["waiting"].values())} if state else {"status": "unreadable"}
+    if waited and outcome != "done":   # a search now would say nothing about the pages still to come
+        out["search"] = {"query": q, "status": "not_run", "reason": outcome}
+    elif q:
         code, body = http_status(op, base + "/yacysearch.json?" + urllib.parse.urlencode({"query": q, "resource": "local", "maximumRecords": "10"}))
         try:
             items = (json.loads(body).get("channels") or [{}])[0].get("items") or [] if code == 200 else []
@@ -688,8 +849,9 @@ def job_yacy(j):
         out["search"] = {"query": q, "status": code, "results": len(items), "top": [i.get("link") for i in items[:5]]}
     out["status"] = "ok"
     out["problems"] = ["crawl %s: %s" % (c["seed"], c["status"]) for c in crawls if c["status"] != 200] + \
-        (["status page: %s" % out["index"].get("status")] if not sizes and out["index"].get("status") != 200 else []) + \
-        (["search: %s" % out["search"]["status"]] if "search" in out and out["search"]["status"] != 200 else [])
+        (["indexing: %s after %s s" % (outcome, seconds)] if waited and outcome != "done" else []) + \
+        (["status page: unreadable"] if not waited and not state else []) + \
+        (["search: %s" % out["search"]["status"]] if out.get("search", {}).get("status") not in (None, 200, "not_run") else [])
     j.save("yacy.json", out)
     return out
 

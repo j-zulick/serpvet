@@ -2,4 +2,4 @@
 # versions named in the security advisories. Give it the node-html-parser this gateway already uses.
 # Keep this in step with node-html-parser in package.json; gateway/test/html-parser-deps.test.mjs checks it.
 overrides:
-  'node-html-markdown>node-html-parser': 9.0.22
+  'node-html-markdown>node-html-parser': 9.1.0

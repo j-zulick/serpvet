@@ -4,7 +4,9 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.1.8] - 2027-01-01
+
+A refused Google search says when Google is asked again, and two of the scheduled checks measure what they are meant to.
 
 ### Changed
 
@@ -14,6 +16,7 @@ All notable changes to this project are documented here. The format follows
   new engine only records its pages. A shorter list of the same pages is not a change, and an answer with fewer than 5
   pages or with off-topic results dropped is `not_measured`. If more than half of the compared questions changed, the alert
   says that it may be noise.
+- The stack file pins the PageVet page guard at 1.1.6 (was 1.1.3). Pages get the same findings.
 - `@modelcontextprotocol/node` 2.1.3 in the gateway (was 2.1.2).
 
 ### Fixed

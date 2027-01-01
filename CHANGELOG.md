@@ -8,13 +8,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
-- `node-html-parser` 9.1.0 in the gateway (was 9.0.22), also for `node-html-markdown`.
-
-### Fixed
-
-- **`JOB=yacy` waits longer on sites that ask crawlers to go slowly.** While YaCy waits out a site's crawl delay, the next page is
-  in no queue, so after 20 quiet seconds the crawl looked finished. The job now reads the delay from the start URL's
-  `robots.txt` and waits for 10 quiet seconds more than that. If `YACY_WAIT` is too short to ever get there, the job says so.
+- `node-html-parser` 9.1.0 in the gateway (was 9.0.22), also for `node-html-markdown`. Ordinary pages read the same; some
+  untidy tables, and images and line breaks in mixed-case tags, are no longer lost.
+- `JOB=yacy` says so when `YACY_WAIT` is too short for the 20 quiet seconds the job needs.
 
 ## [1.1.8] - 2027-01-01
 

@@ -866,9 +866,8 @@ class YacyJob(unittest.TestCase):
             def save(self, name, obj):
                 saved[name] = obj
 
-        old, poll, delay = dict(ops_jobs.ENV), ops_jobs.YACY_POLL, ops_jobs.crawl_delay
+        old, poll = dict(ops_jobs.ENV), ops_jobs.YACY_POLL
         ops_jobs.YACY_POLL = 0.01
-        ops_jobs.crawl_delay = lambda url: 0   # no request to the made-up site
         FakeYacy.seen, FakeYacy.status = [], [yacy_xml(40, local=3), yacy_xml(41, loader=1), yacy_xml(42)]
         try:
             ops_jobs.ENV.update({"YACY_URL": "http://127.0.0.1:%d" % srv.server_address[1], "YACY_PASSWORD": "s3cret",
@@ -899,6 +898,8 @@ class YacyJob(unittest.TestCase):
             self.assertEqual(out["search"], {"query": "free threading", "status": "not_run", "reason": "still_indexing"})
             self.assertEqual(out["index"], {"pages": 42, "waiting": 3})
             self.assertEqual(ops_jobs.problems("yacy", out), ["indexing: still_indexing after 0 s; YACY_WAIT has to be above 0.02"])
+            ops_jobs.ENV["YACY_WAIT"] = "1"   # long enough in this test, so no hint
+            self.assertEqual(ops_jobs.job_yacy(J())["problems"], ["indexing: still_indexing after 1 s"])
             self.assertFalse(any(p.startswith("/yacysearch.json") for p in FakeYacy.seen))
 
             # no new crawl: the search runs at once, whatever else YaCy is doing; no QUERY: nothing to wait for
@@ -917,7 +918,7 @@ class YacyJob(unittest.TestCase):
             self.assertEqual(ops_jobs.job_yacy(J())["status"], "no_password")
         finally:
             ops_jobs.ENV.clear(); ops_jobs.ENV.update(old)
-            ops_jobs.YACY_POLL, ops_jobs.crawl_delay = poll, delay
+            ops_jobs.YACY_POLL = poll
             srv.shutdown()
 
     def test_state_from_yacys_status_page(self):
@@ -929,7 +930,7 @@ class YacyJob(unittest.TestCase):
             self.assertIsNone(ops_jobs.yacy_state(page))
 
     def test_waits_until_the_queues_are_empty_and_the_index_stands_still(self):
-        def run(pages, limit=900, quiet=20):
+        def run(pages, limit=900):
             now, left = [0], list(pages)
 
             def sleep(s):
@@ -939,7 +940,7 @@ class YacyJob(unittest.TestCase):
             def read():
                 reads.append(now[0])
                 return ops_jobs.yacy_state(left.pop(0) if len(left) > 1 else left[0])
-            outcome, state, seconds = ops_jobs.yacy_settled(read, limit, quiet, clock=lambda: now[0], sleep=sleep)
+            outcome, state, seconds = ops_jobs.yacy_settled(read, limit, clock=lambda: now[0], sleep=sleep)
             return outcome, state and state["pages"], seconds, len(reads)
         # today's case: an empty queue at the start, then pages arrive; the first readings must not count as the end
         self.assertEqual(run([yacy_xml(10), yacy_xml(10), yacy_xml(12), yacy_xml(15, local=4), yacy_xml(15), yacy_xml(15), yacy_xml(15)]), ("done", 15, 60, 7))
@@ -948,36 +949,10 @@ class YacyJob(unittest.TestCase):
         self.assertEqual(run([yacy_xml(10, local=2, state="paused")]), ("crawl_paused", 10, 0, 1))
         self.assertEqual(run(["", "", yacy_xml(10)]), ("done", 10, 40, 5))   # two unreadable answers are passed over
         self.assertEqual(run([yacy_xml(10), ""]), ("status_unreadable", 10, 30, 4))
-        # a crawl delay of 30 s: between two pages YaCy shows an empty queue and a still index for 30 s
-        slow = [yacy_xml(n) for n in (10, 11, 12) for _ in range(3)] + [yacy_xml(13)]
-        self.assertEqual(run(slow)[1], 10)   # 20 quiet seconds end too early
-        self.assertEqual(run(slow, quiet=40), ("done", 13, 130, 14))
-        # the limit: 20 is too short in practice because each reading takes time; an unreadable answer starts the count again
-        self.assertEqual(run([yacy_xml(10)], 19)[0], "still_indexing")
-        self.assertEqual(run([yacy_xml(10), yacy_xml(10), "", yacy_xml(10)]), ("done", 10, 50, 6))
+        self.assertEqual(run([yacy_xml(10)], 19)[0], "still_indexing")   # shorter than the quiet time itself
+        self.assertEqual(run([yacy_xml(10), yacy_xml(10), "", yacy_xml(10)]), ("done", 10, 50, 6))   # the count starts again
         self.assertEqual(run(["", ""], 10)[:2], ("status_unreadable", None))
         self.assertEqual(run([yacy_xml(10, state="paused")]), ("done", 10, 20, 3))   # paused with nothing waiting
-
-    def test_crawl_delay_from_robots_txt(self):
-        class Site(BaseHTTPRequestHandler):
-            robots = b""
-
-            def log_message(self, *a):
-                pass
-
-            def do_GET(self):
-                self.send_response(200 if self.path == "/robots.txt" and Site.robots else 404); self.end_headers(); self.wfile.write(Site.robots)
-        srv = HTTPServer(("127.0.0.1", 0), Site)
-        threading.Thread(target=srv.serve_forever, daemon=True).start()
-        url = "http://127.0.0.1:%d/docs/start" % srv.server_address[1]
-        try:
-            for robots, want in ((b"", 0), (b"User-agent: *\nDisallow: /x\n", 0), (b"User-agent: *\nCrawl-delay: 30\n", 30),
-                                 (b"User-agent: yacybot\nCrawl-delay: 45\n\nUser-agent: *\nCrawl-delay: 5\n", 45), (b"User-agent: *\nCrawl-delay: soon\n", 0)):
-                Site.robots = robots
-                self.assertEqual(ops_jobs.crawl_delay(url), want, robots)
-        finally:
-            srv.shutdown()
-        self.assertEqual(ops_jobs.crawl_delay("http://127.0.0.1:1/"), 0)
 
 
 

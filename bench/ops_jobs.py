@@ -36,8 +36,7 @@ summary. The client token is read from TOKEN_FILE and never printed. Standard li
                   each URL in SEEDS (";;;"-separated, depth CRAWL_DEPTH, default 2, same domain), reports the index size and
                   runs QUERY against the local index. After a new crawl it first waits until YaCy has finished indexing, at
                   most YACY_WAIT seconds (default 900). Still indexing then: QUERY is not run and the job fails, saying so;
-                  YaCy crawls on. Finished means 20 quiet seconds, or 10 more than the crawl delay a start URL's robots.txt asks
-                  for; YACY_WAIT has to be longer than that. The admin password comes from YACY_PASSWORD (a Komodo secret) and is never printed.
+                  YaCy crawls on. Finished means 20 quiet seconds, so YACY_WAIT has to be longer than that. The admin password comes from YACY_PASSWORD (a Komodo secret) and is never printed.
     JOB=planner   the local planner model at PLANNER_URL (OpenAI-compatible, e.g. http://<private-ip>:8080/v1): lists its models
                   and asks for a short search plan for QUESTION, reporting status, time and the queries it proposed.
     JOB=engines   one search per engine in ENGINES (default bing,brave,yahoo,duckduckgo,google) for QUERY; alerts on an engine
@@ -86,7 +85,6 @@ import urllib.parse
 import os
 import urllib.error
 import urllib.request
-import urllib.robotparser
 import subprocess
 import sys
 import time
@@ -769,25 +767,11 @@ def yacy_state(xml):
     return {"pages": pages, "waiting": waiting, "paused": bool(re.search(r"<localcrawlerqueue>(?:(?!</localcrawlerqueue>).)*<state>\s*paused", xml, re.S))}
 
 
-def crawl_delay(url, timeout=10):
-    """Seconds the site's robots.txt asks YaCy to leave between two pages; 0 when it asks for none or can't be read."""
-    try:
-        with urllib.request.urlopen(urllib.parse.urljoin(url, "/robots.txt"), timeout=timeout) as r:
-            lines = r.read(500_000).decode("utf-8", "replace").splitlines()
-        rules = urllib.robotparser.RobotFileParser()
-        rules.modified()   # without a date the parser answers None
-        rules.parse(lines)
-        return int(rules.crawl_delay("yacybot") or 0)
-    except Exception:   # no robots.txt, unreachable, timeout
-        return 0
-
-
-def yacy_settled(read, limit, quiet=0, clock=time.monotonic, sleep=time.sleep):
-    """Reads YaCy's state until nothing waits in a crawl queue and the index stopped growing, YACY_STEADY readings in a row
-    that span at least `quiet` seconds: a crawl just started has an empty queue too, and a page is counted in no queue while
-    it is being indexed or while it waits out the site's crawl delay. Returns
+def yacy_settled(read, limit, clock=time.monotonic, sleep=time.sleep):
+    """Reads YaCy's state until nothing waits in a crawl queue and the index stopped growing, YACY_STEADY readings in a row:
+    a crawl just started has an empty queue too, and a page is counted in no queue while it is being indexed. Returns
     (outcome, last state, seconds): done, still_indexing, crawl_paused or status_unreadable."""
-    start, last, alike, unreadable, since = clock(), None, 0, 0, 0
+    start, last, alike, unreadable = clock(), None, 0, 0
     while True:
         state = read()
         if state is None:
@@ -801,9 +785,7 @@ def yacy_settled(read, limit, quiet=0, clock=time.monotonic, sleep=time.sleep):
                 return "crawl_paused", state, round(clock() - start)
             alike = (alike + 1 if last and last["pages"] == state["pages"] else 1) if idle else 0
             last = state
-            if alike == 1:
-                since = clock()
-            if alike >= YACY_STEADY and clock() - since >= quiet:
+            if alike >= YACY_STEADY:
                 return "done", state, round(clock() - start)
         if clock() - start + YACY_POLL > limit:
             return "still_indexing" if last else "status_unreadable", last, round(clock() - start)
@@ -851,10 +833,9 @@ def job_yacy(j):
     q = env("QUERY")
     waited = bool(q) and any(c["status"] == 200 for c in crawls)   # only a search after a new crawl has to wait
     if waited:
-        limit, delay = int(env("YACY_WAIT", "900")), max(crawl_delay(c["seed"]) for c in crawls if c["status"] == 200)
-        quiet = max(YACY_POLL * (YACY_STEADY - 1), delay + YACY_POLL if delay else 0)
-        outcome, state, seconds = yacy_settled(read, limit, quiet)
-        out["indexing"] = {"outcome": outcome, "seconds": seconds, "quiet_seconds": quiet, "crawl_delay": delay}
+        limit, quiet = int(env("YACY_WAIT", "900")), YACY_POLL * (YACY_STEADY - 1)
+        outcome, state, seconds = yacy_settled(read, limit)
+        out["indexing"] = {"outcome": outcome, "seconds": seconds}
     else:
         state = read()
     out["index"] = {"pages": state["pages"], "waiting": sum(state["waiting"].values())} if state else {"status": "unreadable"}

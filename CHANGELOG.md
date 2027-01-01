@@ -4,6 +4,18 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- `node-html-parser` 9.1.0 in the gateway (was 9.0.22), also for `node-html-markdown`.
+
+### Fixed
+
+- **`JOB=yacy` waits longer on sites that ask crawlers to go slowly.** While YaCy waits out a site's crawl delay, the next page is
+  in no queue, so after 20 quiet seconds the crawl looked finished. The job now reads the delay from the start URL's
+  `robots.txt` and waits for 10 quiet seconds more than that. If `YACY_WAIT` is too short to ever get there, the job says so.
+
 ## [1.1.8] - 2027-01-01
 
 A refused Google search says when Google is asked again, and two of the scheduled checks measure what they are meant to.

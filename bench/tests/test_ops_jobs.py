@@ -784,8 +784,42 @@ if __name__ == "__main__":
     unittest.main()
 
 
+def yacy_xml(pages, local=0, loader=0, state="running"):   # the parts of YaCy's own status_p.xml template that matter here
+    return ("""<?xml version="1.0"?>
+<status>
+  <ppm>12</ppm>
+  <traffic><in>900</in><crawler>7</crawler></traffic>
+  <dbsize>
+    <urlpublictext>%s</urlpublictext>
+    <urlpublictextSegmentCount>3</urlpublictextSegmentCount>
+    <webgraph>0</webgraph>
+  </dbsize>
+  <loaderqueue>
+    <size>%d</size>
+    <max>200</max>
+  </loaderqueue>
+  <localcrawlerqueue>
+    <size>%d</size>
+    <state>%s</state>
+  </localcrawlerqueue>
+  <limitcrawlerqueue>
+    <size>0</size>
+    <state>running</state>
+  </limitcrawlerqueue>
+  <remotecrawlerqueue>
+    <size>9</size>
+    <state>paused</state>
+  </remotecrawlerqueue>
+  <noloadcrawlerqueue>
+    <size>0</size>
+    <state>running</state>
+  </noloadcrawlerqueue>
+</status>""" % (pages, loader, local, state))
+
+
 class FakeYacy(BaseHTTPRequestHandler):
     seen = []
+    status = []   # the status pages to answer with, in order; the last one stays
 
     def log_message(self, *a):
         pass
@@ -800,8 +834,8 @@ class FakeYacy(BaseHTTPRequestHandler):
             body = b"started"
         elif self.path == "/Crawler_p.html":
             body = b'<input type="hidden" name="transactionToken" value="tok123">'
-        elif self.path == "/api/status_p.json":
-            body = json.dumps({"urlpublictextSize": 42, "localcrawlqueue": 3}).encode()
+        elif self.path == "/api/status_p.xml":
+            body = (FakeYacy.status.pop(0) if len(FakeYacy.status) > 1 else FakeYacy.status[0]).encode()
         elif self.path.startswith("/yacysearch.json"):
             body = json.dumps({"channels": [{"items": [{"link": "https://docs.example/a"}, {"link": "https://docs.example/b"}]}]}).encode()
         else:
@@ -832,7 +866,9 @@ class YacyJob(unittest.TestCase):
             def save(self, name, obj):
                 saved[name] = obj
 
-        old = dict(ops_jobs.ENV)
+        old, poll = dict(ops_jobs.ENV), ops_jobs.YACY_POLL
+        ops_jobs.YACY_POLL = 0.01
+        FakeYacy.seen, FakeYacy.status = [], [yacy_xml(40, local=3), yacy_xml(41, loader=1), yacy_xml(42)]
         try:
             ops_jobs.ENV.update({"YACY_URL": "http://127.0.0.1:%d" % srv.server_address[1], "YACY_PASSWORD": "s3cret",
                                  "SEEDS": "https://docs.example/;;;not a url", "QUERY": "free threading"})
@@ -843,18 +879,75 @@ class YacyJob(unittest.TestCase):
             self.assertEqual(out["admin_login"], 200)
             self.assertEqual(out["crawls"][0], {"seed": "https://docs.example/", "status": 200, "token": True})
             self.assertEqual(out["crawls"][1]["status"], "invalid_url")
-            self.assertEqual(out["index"], {"urlpublictextSize": 42, "localcrawlqueue": 3})
+            self.assertEqual(out["index"], {"pages": 42, "waiting": 0})
+            self.assertEqual(out["indexing"]["outcome"], "done")
+            self.assertEqual(out["problems"], ["crawl not a url: invalid_url"])
+            last_status = max(i for i, p in enumerate(FakeYacy.seen) if p == "/api/status_p.xml")
+            search = [i for i, p in enumerate(FakeYacy.seen) if p.startswith("/yacysearch.json")]
+            self.assertEqual(len(search), 1)
+            self.assertGreater(search[0], last_status)   # the search comes after the last look at the queues
             self.assertTrue(out["password_yaml_safe"])
             self.assertEqual(out["search"]["results"], 2)
             self.assertNotIn("s3cret", json.dumps(out))
             self.assertTrue(any("transactionToken=tok123" in p for p in FakeYacy.seen))
+
+            # still indexing when the time is up: no search, and the run fails with the reason
+            FakeYacy.seen, FakeYacy.status = [], [yacy_xml(42, local=3)]
+            ops_jobs.ENV.update({"SEEDS": "https://docs.example/", "YACY_WAIT": "0"})
+            out = ops_jobs.job_yacy(J())
+            self.assertEqual(out["search"], {"query": "free threading", "status": "not_run", "reason": "still_indexing"})
+            self.assertEqual(out["index"], {"pages": 42, "waiting": 3})
+            self.assertEqual(ops_jobs.problems("yacy", out), ["indexing: still_indexing after 0 s"])
+            self.assertFalse(any(p.startswith("/yacysearch.json") for p in FakeYacy.seen))
+
+            # no new crawl: the search runs at once, whatever else YaCy is doing; no QUERY: nothing to wait for
+            ops_jobs.ENV["SEEDS"] = ""
+            out = ops_jobs.job_yacy(J())
+            self.assertEqual((out["search"]["results"], out["problems"], "indexing" in out), (2, [], False))
+            ops_jobs.ENV.update({"SEEDS": "https://docs.example/", "QUERY": ""})
+            out = ops_jobs.job_yacy(J())
+            self.assertEqual(("search" in out, out["problems"], "indexing" in out), (False, [], False))
+            FakeYacy.status = ["<html>an error page</html>"]
+            self.assertEqual(ops_jobs.job_yacy(J())["problems"], ["status page: unreadable"])
+
             ops_jobs.ENV["YACY_PASSWORD"] = "wrong"
             self.assertEqual(ops_jobs.job_yacy(J())["status"], "login_failed")
             ops_jobs.ENV.pop("YACY_PASSWORD")
             self.assertEqual(ops_jobs.job_yacy(J())["status"], "no_password")
         finally:
             ops_jobs.ENV.clear(); ops_jobs.ENV.update(old)
+            ops_jobs.YACY_POLL = poll
             srv.shutdown()
+
+    def test_state_from_yacys_status_page(self):
+        st = ops_jobs.yacy_state(yacy_xml("1,234", local=2, loader=1, state="paused"))
+        self.assertEqual(st, {"pages": 1234, "paused": True,
+                              "waiting": {"loaderqueue": 1, "localcrawlerqueue": 2, "limitcrawlerqueue": 0, "noloadcrawlerqueue": 0}})
+        self.assertFalse(ops_jobs.yacy_state(yacy_xml(5))["paused"])   # the remote crawl is paused, the local one is not
+        for page in ("", None, "<html>no</html>", yacy_xml(""), yacy_xml(5).replace("<loaderqueue>", "<other>")):
+            self.assertIsNone(ops_jobs.yacy_state(page))
+
+    def test_waits_until_the_queues_are_empty_and_the_index_stands_still(self):
+        def run(pages, limit=900):
+            now, left = [0], list(pages)
+
+            def sleep(s):
+                now[0] += s
+            reads = []
+
+            def read():
+                reads.append(now[0])
+                return ops_jobs.yacy_state(left.pop(0) if len(left) > 1 else left[0])
+            outcome, state, seconds = ops_jobs.yacy_settled(read, limit, clock=lambda: now[0], sleep=sleep)
+            return outcome, state and state["pages"], seconds, len(reads)
+        # today's case: an empty queue at the start, then pages arrive; the first readings must not count as the end
+        self.assertEqual(run([yacy_xml(10), yacy_xml(10), yacy_xml(12), yacy_xml(15, local=4), yacy_xml(15), yacy_xml(15), yacy_xml(15)]), ("done", 15, 60, 7))
+        self.assertEqual(run([yacy_xml(10)]), ("done", 10, 20, 3))   # nothing new to index
+        self.assertEqual(run([yacy_xml(10, loader=1)], 60), ("still_indexing", 10, 60, 7))
+        self.assertEqual(run([yacy_xml(10, local=2, state="paused")]), ("crawl_paused", 10, 0, 1))
+        self.assertEqual(run(["", "", yacy_xml(10)]), ("done", 10, 40, 5))   # two unreadable answers are passed over
+        self.assertEqual(run([yacy_xml(10), ""]), ("status_unreadable", 10, 30, 4))
+
 
 
 class FakeLlm(BaseHTTPRequestHandler):

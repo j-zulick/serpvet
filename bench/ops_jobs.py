@@ -34,8 +34,9 @@ summary. The client token is read from TOKEN_FILE and never printed. Standard li
                   Needs a client token granted the crawl tool; without that grant both calls come back http_403
     JOB=yacy      your own YaCy index: checks YACY_URL answers (anonymous gets 401, the admin login 200), starts a crawl for
                   each URL in SEEDS (";;;"-separated, depth CRAWL_DEPTH, default 2, same domain), reports the index size and
-                  runs QUERY against the local index. The admin password comes from YACY_PASSWORD (a Komodo secret) and is
-                  never printed.
+                  runs QUERY against the local index. After a new crawl it first waits until YaCy has finished indexing, at
+                  most YACY_WAIT seconds (default 900). Still indexing then: QUERY is not run and the job fails, saying so;
+                  YaCy crawls on. The admin password comes from YACY_PASSWORD (a Komodo secret) and is never printed.
     JOB=planner   the local planner model at PLANNER_URL (OpenAI-compatible, e.g. http://<private-ip>:8080/v1): lists its models
                   and asks for a short search plan for QUESTION, reporting status, time and the queries it proposed.
     JOB=engines   one search per engine in ENGINES (default bing,brave,yahoo,duckduckgo,google) for QUERY; alerts on an engine
@@ -748,6 +749,49 @@ def http_status(opener, url, timeout=20):
         return type(e).__name__, ""
 
 
+YACY_QUEUES = ("loaderqueue", "localcrawlerqueue", "limitcrawlerqueue", "noloadcrawlerqueue")   # remote crawls are other peers' work
+YACY_POLL, YACY_STEADY = 10, 3   # seconds between two readings; readings in a row that must be alike
+
+
+def yacy_state(xml):
+    """Pages in the index, pages waiting per crawl queue, and whether the crawl is paused, from YaCy's /api/status_p.xml;
+    None when a number is missing."""
+    def number(path):
+        pat = "".join(r"<%s\b[^>]*>(?:(?!</%s>).)*?" % (t, t) for t in path[:-1]) + r"<%s>\s*([\d.,]+)\s*</%s>" % (path[-1], path[-1])
+        m = re.search(pat, xml or "", re.S)
+        digits = re.sub(r"\D", "", m.group(1)) if m else ""
+        return int(digits) if digits else None
+    pages, waiting = number(("dbsize", "urlpublictext")), {q: number((q, "size")) for q in YACY_QUEUES}
+    if pages is None or None in waiting.values():
+        return None
+    return {"pages": pages, "waiting": waiting, "paused": bool(re.search(r"<localcrawlerqueue>(?:(?!</localcrawlerqueue>).)*<state>\s*paused", xml, re.S))}
+
+
+def yacy_settled(read, limit, clock=time.monotonic, sleep=time.sleep):
+    """Reads YaCy's state until nothing waits in a crawl queue and the index stopped growing, YACY_STEADY readings in a row:
+    a crawl just started has an empty queue too, and a page is counted in no queue while it is being indexed. Returns
+    (outcome, last state, seconds): done, still_indexing, crawl_paused or status_unreadable."""
+    start, last, alike, unreadable = clock(), None, 0, 0
+    while True:
+        state = read()
+        if state is None:
+            unreadable, alike = unreadable + 1, 0
+            if unreadable >= YACY_STEADY:
+                return "status_unreadable", last, round(clock() - start)
+        else:
+            unreadable = 0
+            idle = not any(state["waiting"].values())
+            if state["paused"] and state["waiting"]["localcrawlerqueue"]:
+                return "crawl_paused", state, round(clock() - start)
+            alike = (alike + 1 if last and last["pages"] == state["pages"] else 1) if idle else 0
+            last = state
+            if alike >= YACY_STEADY:
+                return "done", state, round(clock() - start)
+        if clock() - start + YACY_POLL > limit:
+            return "still_indexing" if last else "status_unreadable", last, round(clock() - start)
+        sleep(YACY_POLL)
+
+
 def job_yacy(j):
     base = env("YACY_URL", "http://yacy:8090").rstrip("/")
     user, password = env("YACY_USER", "admin"), env("YACY_PASSWORD")
@@ -781,21 +825,22 @@ def job_yacy(j):
         code, _ = http_status(op, base + "/Crawler_p.html?" + yacy_crawl_query(seed, token, int(env("CRAWL_DEPTH", "2"))), timeout=60)
         crawls.append({"seed": seed, "status": code, "token": bool(token)})
     out["crawls"] = crawls
-    code, body = http_status(op, base + "/api/status_p.json")
-    try:
-        st = json.loads(body) if code == 200 else {}
-    except ValueError:
-        st = {}
-    flat = {}
-    for k, v in (st.items() if isinstance(st, dict) else []):   # numbers at the top level or one level down
-        if isinstance(v, (int, float)) and not isinstance(v, bool):
-            flat[k] = v
-        elif isinstance(v, dict):
-            flat.update({f"{k}.{k2}": v2 for k2, v2 in v.items() if isinstance(v2, (int, float)) and not isinstance(v2, bool)})
-    sizes = {k: v for k, v in flat.items() if re.search(r"(?i)size|count|queue|docs|urls", k)}
-    out["index"] = sizes or {"status": code, "keys": sorted(flat)[:40]}
+
+    def read():
+        code, body = http_status(op, base + "/api/status_p.xml")
+        return yacy_state(body) if code == 200 else None
+
     q = env("QUERY")
-    if q:
+    waited = bool(q) and any(c["status"] == 200 for c in crawls)   # only a search after a new crawl has to wait
+    if waited:
+        outcome, state, seconds = yacy_settled(read, int(env("YACY_WAIT", "900")))
+        out["indexing"] = {"outcome": outcome, "seconds": seconds}
+    else:
+        state = read()
+    out["index"] = {"pages": state["pages"], "waiting": sum(state["waiting"].values())} if state else {"status": "unreadable"}
+    if waited and outcome != "done":   # a search now would say nothing about the pages still to come
+        out["search"] = {"query": q, "status": "not_run", "reason": outcome}
+    elif q:
         code, body = http_status(op, base + "/yacysearch.json?" + urllib.parse.urlencode({"query": q, "resource": "local", "maximumRecords": "10"}))
         try:
             items = (json.loads(body).get("channels") or [{}])[0].get("items") or [] if code == 200 else []
@@ -804,8 +849,9 @@ def job_yacy(j):
         out["search"] = {"query": q, "status": code, "results": len(items), "top": [i.get("link") for i in items[:5]]}
     out["status"] = "ok"
     out["problems"] = ["crawl %s: %s" % (c["seed"], c["status"]) for c in crawls if c["status"] != 200] + \
-        (["status page: %s" % out["index"].get("status")] if not sizes and out["index"].get("status") != 200 else []) + \
-        (["search: %s" % out["search"]["status"]] if "search" in out and out["search"]["status"] != 200 else [])
+        (["indexing: %s after %s s" % (outcome, seconds)] if waited and outcome != "done" else []) + \
+        (["status page: unreadable"] if not waited and not state else []) + \
+        (["search: %s" % out["search"]["status"]] if out.get("search", {}).get("status") not in (None, 200, "not_run") else [])
     j.save("yacy.json", out)
     return out
 

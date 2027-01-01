@@ -112,8 +112,9 @@ test('google: refusals in a row double the pause up to 20 hours, across a restar
   let g = make(); const pauses = [];
   for (let i = 0; i < 7; i++) {
     answer = { status: i % 2 ? 'challenge' : 'captcha' };
-    assert.equal((await g.search({ query: 'q' + i })).status, 'engine_blocked');
+    const refused = await g.search({ query: 'q' + i }); assert.equal(refused.status, 'engine_blocked');
     const again = await g.search({ query: 'again' }); assert.equal(again.status, 'engine_cooldown'); pauses.push(again.retry_after_s / 3600);
+    assert.equal(refused.retry_after_s, again.retry_after_s);   // the refusal itself already says when Google is asked again
     if (i === 2) g = make();   // a redeploy keeps the row
     t += again.retry_after_s * 1000 - 1000; assert.equal((await g.search({ query: 'early' })).status, 'engine_cooldown'); t += 2000;
   }
@@ -129,7 +130,7 @@ test('google: every way Google refuses counts, in search and AI Mode, and an AI 
   const page = { title: 'Google', path: '/search', challenge_text: true };
   const refusals = [['aiMode', { status: 'captcha' }], ['aiMode', { status: 'unrecognised_page', page }], ['search', { status: 'ok', html: '<html><body><div id="main"></div></body></html>', results: [], page }]];
   for (const [i, [how, a]] of refusals.entries()) {
-    answer = a; assert.equal((await g[how]({ query: 'q' + i })).status, 'engine_blocked', how + i); assert.equal(g.status().blocks_in_a_row, i + 1);
+    answer = a; const refused = await g[how]({ query: 'q' + i }); assert.equal(refused.status, 'engine_blocked', how + i); assert.equal(refused.retry_after_s, 3600 * 2 ** i, how + i); assert.equal(g.status().blocks_in_a_row, i + 1);
     const wait = (await g.search({ query: 'x' })).retry_after_s; assert.equal(wait, 3600 * 2 ** i); t += wait * 1000 + 1;
   }
   answer = { status: 'unrecognised_page', page: { ...page, challenge_text: false } }; assert.equal((await g.aiMode({ query: 'odd' })).status, 'engine_unavailable'); assert.equal(g.status().blocks_in_a_row, 3); t += 21000;

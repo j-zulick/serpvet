@@ -4,7 +4,9 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.1.8] - 2027-01-01
+
+A refused Google search says when Google is asked again, and two of the scheduled checks measure what they are meant to.
 
 ### Changed
 
@@ -14,6 +16,19 @@ All notable changes to this project are documented here. The format follows
   new engine only records its pages. A shorter list of the same pages is not a change, and an answer with fewer than 5
   pages or with off-topic results dropped is `not_measured`. If more than half of the compared questions changed, the alert
   says that it may be noise.
+- The stack file pins the PageVet page guard at 1.1.6 (was 1.1.3). Pages get the same findings.
+- `@modelcontextprotocol/node` 2.1.3 in the gateway (was 2.1.2).
+
+### Fixed
+
+- **`JOB=yacy` searches only after YaCy has finished indexing.** It asked the index right after starting the crawl and
+  found nothing, although the pages were there seconds later. It now waits until no page is queued and the index has
+  stopped growing, at most `YACY_WAIT` seconds (default 900). If YaCy is still indexing by then, the search is not run and the
+  job fails, saying so. The job also reports the number of pages in the index again; it had read a page that YaCy answers without numbers.
+- **A search Google has just refused says why, and when Google is asked again.** The `google` entry of such
+  a `search` answer now has `reason` and, when it is known, `retry_at`. Until now a search that didn't name its engines, which is the default,
+  had neither. One that named Google gave the time only for the searches skipped during a pause, not for the refusal that
+  started it. `google_search`, `duckduckgo_search` and AI Mode answers to a refused search now have `retry_after_s`.
 
 ## [1.1.7] - 2026-12-26
 

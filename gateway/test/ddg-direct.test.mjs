@@ -31,7 +31,7 @@ test('search: ok, rate limit, challenge -> cooldown, daily cap, old camoufox wit
   assert.equal((await ok.search({ query: 'again' })).status, 'rate_limited'); t += 10001;
   assert.equal((await ok.search({ query: 'again' })).status, 'ok');
   const cap = new DdgDirectSearch({ policy: ddgDirectPolicy({}), now: () => t, fetchImpl: async () => json(200, { status: 'captcha' }) });
-  assert.equal((await cap.search({ query: 'x' })).status, 'engine_blocked'); t += 20000;
+  const refused = await cap.search({ query: 'x' }); assert.equal(refused.status, 'engine_blocked'); assert.equal(refused.retry_after_s * 1000, cap.policy.cooldownMs); t += 20000;
   assert.equal((await cap.search({ query: 'x' })).status, 'engine_cooldown');
   const day = new DdgDirectSearch({ policy: ddgDirectPolicy({ RESEARCH_DDG_DIRECT_DAILY_LIMIT: '1' }), now: () => t, fetchImpl: async () => json(200, { status: 'ok', results: [] }) });
   assert.equal((await day.search({ query: 'x' })).status, 'no_results'); t += 20000; assert.equal((await day.search({ query: 'x' })).status, 'daily_limit');
@@ -61,7 +61,7 @@ test('search: a page the renderer did not recognise is reported as such; challen
   assert.ok(!('text' in plain.page));
   const ch = page(true);
   const blocked = await ch.search({ query: 'acme roadster' });
-  assert.equal(blocked.status, 'engine_blocked'); assert.equal(blocked.reason, 'challenge');
+  assert.equal(blocked.status, 'engine_blocked'); assert.equal(blocked.reason, 'challenge'); assert.equal(blocked.retry_after_s * 1000, ch.policy.cooldownMs);
   t += 15000;
   assert.equal((await ch.search({ query: 'acme roadster' })).status, 'engine_cooldown');
 });

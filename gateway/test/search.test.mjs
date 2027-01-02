@@ -64,6 +64,9 @@ test('engine redirect stubs with single-label hosts are dropped (live: http://go
   const { results, rejected } = cleanResults(raw, [], 'bing');
   assert.deepEqual(results.map(r => r.url), ['https://towing.example.com/f150', 'https://trailing-dot.example.org./x']);
   assert.equal(rejected, 2);
+  // Brave gives such links for some searches (searxng/searxng#6967)
+  const brave = cleanResults([{ url: 'http://go/v1/Acxi123', title: 'stub', engines: ['brave'] }, { url: 'https://kettle.example.com/', title: 'real', engines: ['brave'] }], [], 'brave');
+  assert.deepEqual([brave.results.map(r => r.url), brave.rejected], [['https://kettle.example.com/'], 1]);
   assert.deepEqual(cleanGoogleResults([{ url: 'http://go/v1/x' }, { url: 'https://a.example.net/p' }], 10).map(r => r.url), ['https://a.example.net/p']);
 });
 

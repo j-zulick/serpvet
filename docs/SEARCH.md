@@ -248,7 +248,7 @@ about, for example a list of small independent sites, and expect few results unt
    holds the YaCy admin password, `SEEDS` (start URLs, `;;;`-separated) and `QUERY`. Run `JOB=yacy`: it checks the
    instance answers (anonymous 401, admin login 200), starts a same-domain crawl per seed, waits until
    YaCy has finished indexing (at most `YACY_WAIT` seconds, default 900), reports the index size and then runs the query.
-   If YaCy is still indexing by then, the query is not run and the job fails, saying so. The password is never printed.
+   Finished means 20 quiet seconds, so `YACY_WAIT` has to be longer than that. If YaCy is still indexing by then, the query is not run and the job fails, saying so. The password is never printed.
 2. `serpvet`: the same `YACY_URL` and `YACY_PASSWORD`. The gateway then asks YaCy itself as the free engine `yacy`
    (`RESEARCH_YACY_URL`, `RESEARCH_YACY_USER`, `RESEARCH_YACY_PASSWORD`): `yacysearch.json` on the local index only,
    answering YaCy's HTTP Digest login, with an 8-second timeout. A rejected login turns the engine off until restart

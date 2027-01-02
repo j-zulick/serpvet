@@ -7,7 +7,7 @@
 // the account as the dedicated test account (account: "dedicated_test"); a personal account is never a valid label.
 import { createHash } from 'node:crypto';
 import { gunzipSync } from 'node:zlib';
-import { parseGoogleSerp } from './google-results.mjs';
+import { parseGoogleSerp, hasPublicHost } from './google-results.mjs';
 import { mergeRecords, captureTags, isSignedIn } from './search/record.mjs';
 
 export const IMPORT_LIMITS = Object.freeze({ html_chars: 3_000_000, gz_b64_chars: 1_000_000, unzipped_bytes: 5_000_000 });
@@ -48,8 +48,9 @@ export function importSerp(client, a, { store, now = () => new Date() }) {
   if (isSignedIn(session) && seen === 'signed_out') return fail('page_signed_out', 'the page shows Google\'s Sign in link, so it was not captured signed in');
   if (session === 'signed_out' && seen === 'signed_in') return fail('page_signed_in', 'the page shows a signed-in account menu');
   const parsed = parseGoogleSerp(html, { num: a.num || 10 });
-  const items = parsed.results.filter(r => r.url).map(r => ({ url: r.url, title: r.title, snippet: r.snippet, rank: r.rank, engine: 'google' }));
-  const unresolved = parsed.results.length - items.length;   // opaque /url?q=<token> links: no network here to resolve them
+  const linked = parsed.results.filter(r => r.url);
+  const items = linked.filter(r => hasPublicHost(r.url)).map(r => ({ url: r.url, title: r.title, snippet: r.snippet, rank: r.rank, engine: 'google' }));
+  const unresolved = parsed.results.length - linked.length;   // opaque /url?q=<token> links: no network here to resolve them
   const capturedAt = a.captured_at || now().toISOString();
   const tags = captureTags({ device, session, location: a.location ?? null, language: a.language || 'en' }, capturedAt);
   const method = a.capture_method || 'other';

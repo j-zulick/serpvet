@@ -5,7 +5,7 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  node-html-markdown>node-html-parser: 9.0.22
+  node-html-markdown>node-html-parser: 9.1.0
 
 importers:
 
@@ -24,8 +24,8 @@ importers:
         specifier: 2.0.0
         version: 2.0.0
       node-html-parser:
-        specifier: 9.0.22
-        version: 9.0.22
+        specifier: 9.1.0
+        version: 9.1.0
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -104,8 +104,8 @@ packages:
     resolution: {integrity: sha512-DqUC3GGP7pwSYxS93SwHoP+qCw78xcMP6C6H2DuC8rPD2AweJRjBzQb5SdXpKtDlqAQ7hVotJcfhgU7hU5Gthw==}
     engines: {node: '>=20.0.0'}
 
-  node-html-parser@9.0.22:
-    resolution: {integrity: sha512-R7HD3fEyVwkK7bTGYVEZSJF6XhTOvshPDSenuDVv7wDqXlnGxddVsyT3KkWFneKuTX0n2jnru3Hq01xEDbEPXA==}
+  node-html-parser@9.1.0:
+    resolution: {integrity: sha512-oybjH2MAWzokFlZHP0KcokwUZH/049vInurrI3dHvdOKPaHD5KPFGu2Z9JxRIArK2dK58zM9u93IdLlrmYRQ/Q==}
 
   nth-check@3.0.1:
     resolution: {integrity: sha512-GX0gsdbGVCgnRgbeGaubfjpBXyYRWOOCVeYh08bSQvDZqxz5ndXs1OTfAt/h36G1xvI94YIspsI0sVFqAV9+RQ==}
@@ -178,9 +178,9 @@ snapshots:
 
   node-html-markdown@2.0.0:
     dependencies:
-      node-html-parser: 9.0.22
+      node-html-parser: 9.1.0
 
-  node-html-parser@9.0.22:
+  node-html-parser@9.1.0:
     dependencies:
       css-select: 7.0.0
       entities: 8.1.0

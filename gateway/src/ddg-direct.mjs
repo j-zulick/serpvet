@@ -2,6 +2,7 @@
 // Why: DuckDuckGo answers this server's IP with a bot challenge (HTTP 202) for plain HTTP clients, so SearXNG's
 // duckduckgo engine returns CAPTCHA/0 results; the real browser is served normally (tested Nov 6, 2026).
 // Same safety model as google_search: global rate limit, daily cap, cooldown on challenge, provenance labels.
+import { hasPublicHost } from './google-results.mjs';
 const DDG_HOST = /(^|\.)duckduckgo\.com$/;
 export function ddgDirectPolicy(env = {}) {
   const flag = env.RESEARCH_DDG_DIRECT_ENABLED ?? 'true';
@@ -20,7 +21,7 @@ export function cleanDdgResults(raw, num) {
     if (DDG_HOST.test(u.hostname.toLowerCase()) && u.pathname === '/l/') { try { u = new URL(u.searchParams.get('uddg')); } catch { continue; } }
     if (!['http:', 'https:'].includes(u.protocol)) continue;
     const h = u.hostname.toLowerCase();
-    if (DDG_HOST.test(h)) continue;
+    if (DDG_HOST.test(h) || !hasPublicHost(u.href)) continue;
     if (h === 'duckduckgo.com' || h.endsWith('.duck.com')) continue;
     if (seen.has(u.href)) continue; seen.add(u.href);
     out.push({ url: u.href, title: String(r.title || '').slice(0, 300) || null, content: String(r.snippet || '').slice(0, 600) || null, engine: 'duckduckgo_direct', engines: ['duckduckgo_direct'], provenance: 'camoufox_browser', rank: out.length + 1 });

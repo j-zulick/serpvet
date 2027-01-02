@@ -4,6 +4,28 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+## [1.1.9] - 2027-01-02
+
+A newer SearXNG, and no more result links that lead nowhere.
+
+### Changed
+
+- `node-html-parser` 9.1.0 in the gateway (was 9.0.22), also for `node-html-markdown`. Ordinary pages read the same; some
+  untidy tables keep their layout, and images and line breaks in mixed-case tags are no longer lost.
+- `JOB=yacy` says so when `YACY_WAIT` is too short for the 20 quiet seconds the job needs.
+- The stack file pins SearXNG 2026.12.29 (was 2026.11.23). It sends engines a slightly different language header, so the
+  order of results can shift a little.
+
+### Fixed
+
+- **One Yahoo result without a text no longer fails the whole Yahoo search.** The fix comes with the newer SearXNG; such a
+  result now arrives with an empty text.
+- Search results with an address that is not a public page, such as `http://go/v1/...`, are dropped for every engine. DuckDuckGo's
+  browser route, the Brave API, Kagi, Marginalia and the paid Google APIs could still show one. Your own YaCy index,
+  when the gateway asks it directly, keeps its intranet pages.
+
 ## [1.1.8] - 2027-01-01
 
 A refused Google search says when Google is asked again, and two of the scheduled checks measure what they are meant to.

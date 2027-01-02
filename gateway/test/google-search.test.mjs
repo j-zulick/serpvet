@@ -30,6 +30,11 @@ test('policy: provider order, keys from env or file, caps; Google CSE is not an 
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('normalizeOrganic: redirect stubs with single-label hosts are dropped', () => {
+  const r = normalizeOrganic([{ link: 'http://go/v1/Acxi123', title: 'stub' }, { link: 'https://kettle.example.com/', title: 'real' }]);
+  assert.deepEqual(r.map(x => [x.title, x.rank]), [['real', 1]]);
+});
+
 test('normalizeOrganic: real URLs, Google redirect kept as provenance, duplicates and ads dropped, ranks offset by page', () => {
   const r = normalizeOrganic(ORGANIC, { num: 10, offset: 10 });
   assert.deepEqual(r.map(x => [x.rank, x.url]), [[11, 'https://one.example.org/a'], [12, 'https://two.example.org/']]);

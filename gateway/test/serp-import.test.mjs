@@ -54,6 +54,13 @@ test('serp import: the session is checked against the page, and a signed-in impo
   assert.equal(pageSession('<p>nothing</p>'), 'unknown');
 });
 
+test('serp import: a page whose only links are redirect stubs has no results', async () => {
+  const { tools } = setup();
+  const stubs = page('in').replace(/https:\/\/(www\.example\.org|dealer\.example\.net|www\.example\.com)\//g, 'http://go/v1/');
+  const r = await tools.handle('c1', 'serp', imp({ html: stubs }));
+  assert.equal(r.status, 'no_results'); assert.deepEqual(r.results ?? [], []);
+});
+
 test('serp import: gzipped pages, size limits, and only an import may exceed the 16 KB request cap', async () => {
   const { tools } = setup();
   const big = page('in').replace('</body>', `<div style="display:none">${'padding '.repeat(5000)}</div></body>`);

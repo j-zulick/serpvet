@@ -36,7 +36,7 @@ summary. The client token is read from TOKEN_FILE and never printed. Standard li
                   each URL in SEEDS (";;;"-separated, depth CRAWL_DEPTH, default 2, same domain), reports the index size and
                   runs QUERY against the local index. After a new crawl it first waits until YaCy has finished indexing, at
                   most YACY_WAIT seconds (default 900). Still indexing then: QUERY is not run and the job fails, saying so;
-                  YaCy crawls on. The admin password comes from YACY_PASSWORD (a Komodo secret) and is never printed.
+                  YaCy crawls on. Finished means 20 quiet seconds, so YACY_WAIT has to be longer than that. The admin password comes from YACY_PASSWORD (a Komodo secret) and is never printed.
     JOB=planner   the local planner model at PLANNER_URL (OpenAI-compatible, e.g. http://<private-ip>:8080/v1): lists its models
                   and asks for a short search plan for QUESTION, reporting status, time and the queries it proposed.
     JOB=engines   one search per engine in ENGINES (default bing,brave,yahoo,duckduckgo,google) for QUERY; alerts on an engine
@@ -833,7 +833,8 @@ def job_yacy(j):
     q = env("QUERY")
     waited = bool(q) and any(c["status"] == 200 for c in crawls)   # only a search after a new crawl has to wait
     if waited:
-        outcome, state, seconds = yacy_settled(read, int(env("YACY_WAIT", "900")))
+        limit, quiet = int(env("YACY_WAIT", "900")), YACY_POLL * (YACY_STEADY - 1)
+        outcome, state, seconds = yacy_settled(read, limit)
         out["indexing"] = {"outcome": outcome, "seconds": seconds}
     else:
         state = read()
@@ -849,7 +850,7 @@ def job_yacy(j):
         out["search"] = {"query": q, "status": code, "results": len(items), "top": [i.get("link") for i in items[:5]]}
     out["status"] = "ok"
     out["problems"] = ["crawl %s: %s" % (c["seed"], c["status"]) for c in crawls if c["status"] != 200] + \
-        (["indexing: %s after %s s" % (outcome, seconds)] if waited and outcome != "done" else []) + \
+        (["indexing: %s after %s s" % (outcome, seconds) + ("; YACY_WAIT has to be above %s" % quiet if limit <= quiet else "")] if waited and outcome != "done" else []) + \
         (["status page: unreadable"] if not waited and not state else []) + \
         (["search: %s" % out["search"]["status"]] if out.get("search", {}).get("status") not in (None, 200, "not_run") else [])
     j.save("yacy.json", out)

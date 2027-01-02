@@ -65,3 +65,7 @@ test('search: a page the renderer did not recognise is reported as such; challen
   t += 15000;
   assert.equal((await ch.search({ query: 'acme roadster' })).status, 'engine_cooldown');
 });
+test('redirect stubs with single-label hosts are dropped', () => {
+  const r = cleanDdgResults([{ url: 'http://go/v1/Acxi123', title: 'stub' }, { url: 'https://kettle.example.com/', title: 'real' }], 10);
+  assert.deepEqual(r.map(x => [x.title, x.rank]), [['real', 1]]);
+});

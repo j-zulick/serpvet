@@ -897,7 +897,9 @@ class YacyJob(unittest.TestCase):
             out = ops_jobs.job_yacy(J())
             self.assertEqual(out["search"], {"query": "free threading", "status": "not_run", "reason": "still_indexing"})
             self.assertEqual(out["index"], {"pages": 42, "waiting": 3})
-            self.assertEqual(ops_jobs.problems("yacy", out), ["indexing: still_indexing after 0 s"])
+            self.assertEqual(ops_jobs.problems("yacy", out), ["indexing: still_indexing after 0 s; YACY_WAIT has to be above 0.02"])
+            ops_jobs.ENV["YACY_WAIT"] = "1"   # long enough in this test, so no hint
+            self.assertEqual(ops_jobs.job_yacy(J())["problems"], ["indexing: still_indexing after 1 s"])
             self.assertFalse(any(p.startswith("/yacysearch.json") for p in FakeYacy.seen))
 
             # no new crawl: the search runs at once, whatever else YaCy is doing; no QUERY: nothing to wait for
@@ -947,6 +949,10 @@ class YacyJob(unittest.TestCase):
         self.assertEqual(run([yacy_xml(10, local=2, state="paused")]), ("crawl_paused", 10, 0, 1))
         self.assertEqual(run(["", "", yacy_xml(10)]), ("done", 10, 40, 5))   # two unreadable answers are passed over
         self.assertEqual(run([yacy_xml(10), ""]), ("status_unreadable", 10, 30, 4))
+        self.assertEqual(run([yacy_xml(10)], 19)[0], "still_indexing")   # shorter than the quiet time itself
+        self.assertEqual(run([yacy_xml(10), yacy_xml(10), "", yacy_xml(10)]), ("done", 10, 50, 6))   # the count starts again
+        self.assertEqual(run(["", ""], 10)[:2], ("status_unreadable", None))
+        self.assertEqual(run([yacy_xml(10, state="paused")]), ("done", 10, 20, 3))   # paused with nothing waiting
 
 
 

@@ -48,6 +48,33 @@ test('merge: one record per page across engines (www, http/https, tracking, trai
   assert.equal(mergeRecords([{ provider: 'google', items: GOOGLE }], { limit: 1, tags }).length, 1);
 });
 
+test('merge: redirect stubs with single-label hosts are dropped for every engine; your own YaCy index keeps intranet pages', () => {
+  const items = [{ url: 'http://go/v1/Acxi123', title: 'stub' }, { url: 'https://kettle.example.com/', title: 'real' }, { url: 'https://dot.example.org./x', title: 'trailing dot' }];
+  for (const provider of ['brave_api', 'kagi', 'marginalia', 'duckduckgo', 'google', 'searxng']) {
+    const out = mergeRecords([{ provider, items }]);
+    assert.deepEqual(out.map(r => r.title), ['real', 'trailing dot'], provider);
+    assert.equal(out[0].ranks[provider], 2, 'the engine\'s own rank stays');
+  }
+  assert.deepEqual(mergeRecords([{ provider: 'yacy', items: [{ url: 'http://wiki/page', title: 'intranet' }] }]).map(r => r.url), ['http://wiki/page']);
+});
+
+test('registry: an engine that sent only redirect stubs counts as zero results, with the reason', async () => {
+  const stub = { url: 'http://go/v1/Acxi123', title: 'stub' };
+  const reg = new SearchRegistry({ now: FIXED, providers: [provider('kagi', [stub, { ...stub, url: 'http://go/v1/b' }]), provider('searxng', [...SEARX, stub])] });
+  const r = await reg.search({ query: 'q', engines: ['kagi', 'searxng'] });
+  assert.deepEqual([r.engines.kagi.state, r.engines.kagi.results, r.engines.kagi.reason], ['zero_results', 0, 'not_public_dropped:2']);
+  assert.deepEqual([r.engines.searxng.state, r.engines.searxng.results, r.engines.searxng.reason], ['results', SEARX.length, 'not_public_dropped:1']);
+  assert.ok(r.results.length && r.results.every(x => !x.url.includes('//go/')));
+});
+
+test('registry: your own YaCy index keeps intranet pages, and an engine keeps its own reason', async () => {
+  const wiki = { url: 'http://wiki/page', title: 'intranet' };
+  const reg = new SearchRegistry({ now: FIXED, providers: [provider('yacy', [wiki]), provider('kagi', [], { run: async () => ({ status: 'ok', items: [wiki], reason: 'off_topic_dropped:3' }) })] });
+  const r = await reg.search({ query: 'q', engines: ['yacy', 'kagi'] });
+  assert.deepEqual(r.results.map(x => [x.url, Object.keys(x.ranks)]), [['http://wiki/page', ['yacy']]]);
+  assert.deepEqual([r.engines.yacy.results, r.engines.kagi.results, r.engines.kagi.reason], [1, 0, 'off_topic_dropped:3']);
+});
+
 test('registry: free / all / named selection; unknown names reported, never fatal', () => {
   const reg = new SearchRegistry({ providers: [provider('google', GOOGLE), provider('searxng', SEARX), provider('paidx', [], { kind: 'paid' })] });
   assert.deepEqual(reg.select('free').chosen.map(p => p.name), ['google', 'searxng']);

@@ -67,6 +67,14 @@ test('registry: an engine that sent only redirect stubs counts as zero results, 
   assert.ok(r.results.length && r.results.every(x => !x.url.includes('//go/')));
 });
 
+test('registry: your own YaCy index keeps intranet pages, and an engine keeps its own reason', async () => {
+  const wiki = { url: 'http://wiki/page', title: 'intranet' };
+  const reg = new SearchRegistry({ now: FIXED, providers: [provider('yacy', [wiki]), provider('kagi', [], { run: async () => ({ status: 'ok', items: [wiki], reason: 'off_topic_dropped:3' }) })] });
+  const r = await reg.search({ query: 'q', engines: ['yacy', 'kagi'] });
+  assert.deepEqual(r.results.map(x => [x.url, Object.keys(x.ranks)]), [['http://wiki/page', ['yacy']]]);
+  assert.deepEqual([r.engines.yacy.results, r.engines.kagi.results, r.engines.kagi.reason], [1, 0, 'off_topic_dropped:3']);
+});
+
 test('registry: free / all / named selection; unknown names reported, never fatal', () => {
   const reg = new SearchRegistry({ providers: [provider('google', GOOGLE), provider('searxng', SEARX), provider('paidx', [], { kind: 'paid' })] });
   assert.deepEqual(reg.select('free').chosen.map(p => p.name), ['google', 'searxng']);

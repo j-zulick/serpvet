@@ -18,7 +18,7 @@ All notable changes to this project are documented here. The format follows
 
 - **One Yahoo result without a text no longer fails the whole Yahoo search.** The fix comes with the newer SearXNG; such a
   result now arrives with an empty text.
-- Results with an address that is not a public page, such as `http://go/v1/...`, are dropped for every engine. DuckDuckGo's
+- Search results with an address that is not a public page, such as `http://go/v1/...`, are dropped for every engine. DuckDuckGo's
   browser route, the Brave API, Kagi, Marginalia and the paid Google APIs could still show one. Your own YaCy index,
   when the gateway asks it directly, keeps its intranet pages.
 

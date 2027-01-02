@@ -36,6 +36,9 @@ export function urlKey(href) {
   return u.hostname.toLowerCase().replace(/^www\./, '') + path + (q ? '?' + q : '');
 }
 
+// A public page has a dotted host. Engines sometimes send a redirect stub such as http://go/v1/... (searxng/searxng#6967).
+export const hasPublicHost = href => { try { return /\.[a-z0-9-]+$/i.test(new URL(href).hostname.replace(/\.$/, '')); } catch { return false; } };
+
 const plainDestination = v => {
   if (!v) return null;
   try { const t = new URL(v); return ['http:', 'https:'].includes(t.protocol) && !ANY_GOOGLE.test(t.hostname.toLowerCase()) && !AD_HOST.test(t.hostname.toLowerCase()) ? t.href : null; } catch { return null; }

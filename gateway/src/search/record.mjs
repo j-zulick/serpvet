@@ -1,7 +1,7 @@
 // Rebuild S1: one result record for every engine.
 // Each page appears once, with its rank on every engine that returned it, how many engines agree, a fused rank
 // (reciprocal-rank fusion) and the capture tags it was seen under (device, location, language, session, time).
-import { urlKey, cleanUrl } from '../google-results.mjs';
+import { urlKey, cleanUrl, hasPublicHost } from '../google-results.mjs';
 
 export const DEVICES = Object.freeze(['desktop', 'mobile', 'tablet']);
 // signed_in_unpersonalized: the signed-in account with Google's personalisation switched off for that search.
@@ -37,6 +37,7 @@ export function mergeRecords(runs, { limit = 10, tags = captureTags(), k = 60 } 
   for (const run of runs) {
     (run.items || []).forEach((item, i) => {
       if (!item?.url) return;
+      if (run.provider !== 'yacy' && !hasPublicHost(item.url)) return;   // your own YaCy index may hold intranet pages
       const key = urlKey(item.url);
       if (!key) return;
       let row = rows.get(key);

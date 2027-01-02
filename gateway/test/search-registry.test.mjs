@@ -48,6 +48,16 @@ test('merge: one record per page across engines (www, http/https, tracking, trai
   assert.equal(mergeRecords([{ provider: 'google', items: GOOGLE }], { limit: 1, tags }).length, 1);
 });
 
+test('merge: redirect stubs with single-label hosts are dropped for every engine; your own YaCy index keeps intranet pages', () => {
+  const items = [{ url: 'http://go/v1/Acxi123', title: 'stub' }, { url: 'https://kettle.example.com/', title: 'real' }, { url: 'https://dot.example.org./x', title: 'trailing dot' }];
+  for (const provider of ['brave_api', 'kagi', 'marginalia', 'duckduckgo', 'google', 'searxng']) {
+    const out = mergeRecords([{ provider, items }]);
+    assert.deepEqual(out.map(r => r.title), ['real', 'trailing dot'], provider);
+    assert.equal(out[0].ranks[provider], 2, 'the engine\'s own rank stays');
+  }
+  assert.deepEqual(mergeRecords([{ provider: 'yacy', items: [{ url: 'http://wiki/page', title: 'intranet' }] }]).map(r => r.url), ['http://wiki/page']);
+});
+
 test('registry: free / all / named selection; unknown names reported, never fatal', () => {
   const reg = new SearchRegistry({ providers: [provider('google', GOOGLE), provider('searxng', SEARX), provider('paidx', [], { kind: 'paid' })] });
   assert.deepEqual(reg.select('free').chosen.map(p => p.name), ['google', 'searxng']);

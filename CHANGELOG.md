@@ -6,10 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.1.9] - 2027-01-02
+
+A newer SearXNG, and no more result links that lead nowhere.
+
 ### Changed
 
 - `node-html-parser` 9.1.0 in the gateway (was 9.0.22), also for `node-html-markdown`. Ordinary pages read the same; some
-  untidy tables, and images and line breaks in mixed-case tags, are no longer lost.
+  untidy tables keep their layout, and images and line breaks in mixed-case tags are no longer lost.
 - `JOB=yacy` says so when `YACY_WAIT` is too short for the 20 quiet seconds the job needs.
 - The stack file pins SearXNG 2026.12.29 (was 2026.11.23). It sends engines a slightly different language header, so the
   order of results can shift a little.

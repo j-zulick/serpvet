@@ -58,6 +58,15 @@ test('merge: redirect stubs with single-label hosts are dropped for every engine
   assert.deepEqual(mergeRecords([{ provider: 'yacy', items: [{ url: 'http://wiki/page', title: 'intranet' }] }]).map(r => r.url), ['http://wiki/page']);
 });
 
+test('registry: an engine that sent only redirect stubs counts as zero results, with the reason', async () => {
+  const stub = { url: 'http://go/v1/Acxi123', title: 'stub' };
+  const reg = new SearchRegistry({ now: FIXED, providers: [provider('kagi', [stub, { ...stub, url: 'http://go/v1/b' }]), provider('searxng', [...SEARX, stub])] });
+  const r = await reg.search({ query: 'q', engines: ['kagi', 'searxng'] });
+  assert.deepEqual([r.engines.kagi.state, r.engines.kagi.results, r.engines.kagi.reason], ['zero_results', 0, 'not_public_dropped:2']);
+  assert.deepEqual([r.engines.searxng.state, r.engines.searxng.results, r.engines.searxng.reason], ['results', SEARX.length, 'not_public_dropped:1']);
+  assert.ok(r.results.length && r.results.every(x => !x.url.includes('//go/')));
+});
+
 test('registry: free / all / named selection; unknown names reported, never fatal', () => {
   const reg = new SearchRegistry({ providers: [provider('google', GOOGLE), provider('searxng', SEARX), provider('paidx', [], { kind: 'paid' })] });
   assert.deepEqual(reg.select('free').chosen.map(p => p.name), ['google', 'searxng']);

@@ -10,7 +10,7 @@
 import { readFileSync, writeFileSync, mkdirSync, renameSync } from 'node:fs';
 import { canonicalLocation, locationCountry } from './google-location.mjs';
 import { join, dirname } from 'node:path';
-import { cleanUrl, urlKey, unwrapGoogleUrl, GoogleLinkCache } from './google-results.mjs';
+import { cleanUrl, urlKey, unwrapGoogleUrl, hasPublicHost, GoogleLinkCache } from './google-results.mjs';
 import { featuresFromSerpApi, featuresFromSerper, featuresFromLeftOut, domainView, combineSamples, rawHash } from './serp-features.mjs';
 
 const TBS = { day: 'qdr:d', week: 'qdr:w', month: 'qdr:m', year: 'qdr:y' };
@@ -46,7 +46,7 @@ export function normalizeOrganic(items, { num = 10, offset = 0 } = {}) {
     const raw = it?.link || it?.url; if (!raw) continue;
     const link = unwrapGoogleUrl(raw);
     if (link.kind !== 'direct' && link.kind !== 'decoded') continue;
-    const k = urlKey(link.url); if (!k || seen.has(k)) continue; seen.add(k);
+    const k = urlKey(link.url); if (!k || seen.has(k) || !hasPublicHost(link.url)) continue; seen.add(k);
     out.push({ rank: offset + out.length + 1, url: link.url, ...(link.google_url ? { google_url: link.google_url } : {}), link_kind: link.kind,
       title: String(it.title || '').slice(0, 300) || null, snippet: String(it.snippet || '').replace(/\s+/g, ' ').slice(0, 600) || null,
       ...(it.date ? { published_date: String(it.date).slice(0, 40) } : {}) });

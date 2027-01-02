@@ -3,10 +3,18 @@
 // whether it is available, and run(request) -> { status, items }. An engine that cannot honour the request is never
 // asked; it is listed in left_out with the reason. One engine failing never fails the search.
 import { captureTags, mergeRecords } from './record.mjs';
+import { hasPublicHost } from '../google-results.mjs';
 import { refine, lensQuery } from './refine.mjs';
 
 const hostOf = u => { try { return new URL(u).hostname.toLowerCase().replace(/^www\./, ''); } catch { return null; } };
 const DEFAULT_SUPPORTS = Object.freeze({ devices: ['desktop'], sessions: ['signed_out'], location: false });
+
+// Redirect stubs (http://go/v1/...) go before the engine's results are counted, so an engine that sent nothing else has none.
+const withoutStubs = (p, r) => {
+  if (p.name === 'yacy' || !Array.isArray(r?.items)) return r;
+  const items = r.items.filter(x => !x?.url || hasPublicHost(x.url)), dropped = r.items.length - items.length;
+  return dropped ? { ...r, items, reason: r.reason || `not_public_dropped:${dropped}` } : r;
+};
 
 export class SearchRegistry {
   // domainSignals(hosts) -> Map host -> { tracker_count, ... } (the SERP store's domainSignals), used by penalizeTrackers.
@@ -46,7 +54,7 @@ export class SearchRegistry {
     const asked = req.lens ? { ...req, query: lensQuery(req.query, req.lens) } : req;
     const settled = await Promise.all(runnable.map(p => Promise.resolve()
       .then(() => p.run(asked, { signal, clientID, tags }))
-      .then(r => ({ p, r }), e => ({ p, r: { status: e?.code || 'engine_failed', items: [] } }))));
+      .then(r => ({ p, r: withoutStubs(p, r) }), e => ({ p, r: { status: e?.code || 'engine_failed', items: [] } }))));
     // Every engine's outcome is kept, with one of the distinct states: results, zero_results (the engine
     // answered and found nothing), failed, or not_asked (in left_out with the reason). One engine's answer never speaks for another.
     const engines = {};
